@@ -1,0 +1,140 @@
+from pathlib import Path
+
+import pytest
+
+from logoify import FetchError, Logoify, LogoNotFound, Resource, SiteUnreachable, Source
+
+FIXTURES = Path(__file__).parent / "fixtures"
+HOME = "https://example.org/"
+PROVIDER = "https://www.google.com/s2/favicons?domain=example.org&sz=128"
+
+
+class Pages:
+    def __init__(self, resources: dict[str, bytes]):
+        self.resources = resources
+        self.calls: list[str] = []
+
+    async def __call__(self, url: str) -> Resource:
+        self.calls.append(url)
+        if url not in self.resources:
+            raise FetchError("Forbidden", status_code=403)
+        return Resource(url, self.resources[url])
+
+
+async def test_linked_vector_stops_before_other_downloads(tmp_path):
+    pages = Pages(
+        {
+            HOME: (FIXTURES / "index.html").read_bytes(),
+            HOME + "icon.svg": (FIXTURES / "icon.svg").read_bytes(),
+        }
+    )
+    logo = await Logoify(fetcher=pages, cache_dir=tmp_path).find("example.org")
+    assert logo.url == HOME + "icon.svg"
+    assert pages.calls == [HOME, HOME + "icon.svg"]
+
+
+async def test_apple_size_variant_supersedes_small_favicon(tmp_path):
+    pages = Pages(
+        {
+            HOME: b"<html></html>",
+            HOME + "favicon.ico": (FIXTURES / "depths.ico").read_bytes(),
+            HOME + "apple-touch-icon-180x180.png": (FIXTURES / "180.png").read_bytes(),
+        }
+    )
+    logo = await Logoify(fetcher=pages, cache_dir=tmp_path).find("example.org")
+    assert logo.size == 180
+    assert logo.source == Source.APPLE
+    assert PROVIDER not in pages.calls
+
+
+async def test_metadata_must_be_square(tmp_path):
+    pages = Pages(
+        {
+            HOME: b'<meta itemprop="image" content="/photo.svg">',
+            HOME
+            + "photo.svg": b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100"><rect width="300" height="100"/></svg>',
+        }
+    )
+    with pytest.raises(LogoNotFound) as failure:
+        await Logoify(fetcher=pages, cache_dir=tmp_path, allow_external=False).find(
+            "example.org"
+        )
+    assert not failure.value.candidates
+
+
+@pytest.mark.parametrize(
+    ("markup", "source"),
+    [
+        ('<meta itemprop="image" content="/asset">', Source.METADATA),
+        ('<meta name="msapplication-TileImage" content="/asset">', Source.TILE),
+        ('<link rel="mask-icon" href="/asset">', Source.MASK),
+    ],
+)
+async def test_secondary_sources(tmp_path, markup, source):
+    pages = Pages(
+        {HOME: markup.encode(), HOME + "asset": (FIXTURES / "128.png").read_bytes()}
+    )
+    logo = await Logoify(fetcher=pages, cache_dir=tmp_path).find("example.org")
+    assert logo.source == source
+    assert PROVIDER not in pages.calls
+
+
+async def test_reuses_duplicate_links_and_does_not_disclose_a_local_reserve(tmp_path):
+    pages = Pages(
+        {
+            HOME: b'<link rel="icon" href="/favicon.ico"><link rel="icon" href="/favicon.ico#foo">',
+            HOME + "favicon.ico": (FIXTURES / "depths.ico").read_bytes(),
+        }
+    )
+    client = Logoify(fetcher=pages, cache_dir=tmp_path)
+    logo = await client.find("example.org")
+    assert logo.size == 48
+    assert pages.calls.count(HOME + "favicon.ico") == 1
+    assert PROVIDER not in pages.calls
+    with pytest.raises(LogoNotFound) as error:
+        await client.find("example.org", min_size=64)
+    assert [item.size for item in error.value.candidates] == [48]
+
+
+async def test_forbidden_home_still_checks_origin_before_provider(tmp_path):
+    pages = Pages({HOME + "favicon.ico": (FIXTURES / "favicon.ico").read_bytes()})
+    logo = await Logoify(fetcher=pages, cache_dir=tmp_path).find("example.org")
+    assert logo.source == Source.FAVICON
+    assert PROVIDER not in pages.calls
+
+
+async def test_external_cache_and_threshold_are_isolated(tmp_path):
+    pages = Pages({PROVIDER: (FIXTURES / "depths.ico").read_bytes()})
+    client = Logoify(fetcher=pages, cache_dir=tmp_path)
+    logo = await client.find("example.org")
+    assert logo.source == Source.GOOGLE
+    assert logo.size == 48
+    assert pages.calls[-1] == PROVIDER
+    pages.calls.clear()
+    cached = await client.find("example.org")
+    assert cached.url == PROVIDER
+    assert not pages.calls
+    private = Logoify(fetcher=pages, cache_dir=tmp_path, allow_external=False)
+    with pytest.raises(SiteUnreachable):
+        await private.find("example.org")
+    assert PROVIDER not in pages.calls
+
+
+async def test_provider_cannot_override_explicit_size(tmp_path):
+    pages = Pages({PROVIDER: (FIXTURES / "depths.ico").read_bytes()})
+    client = Logoify(fetcher=pages, cache_dir=tmp_path)
+    with pytest.raises(LogoNotFound) as failure:
+        await client.find("example.org", min_size=64)
+    assert [item.source for item in failure.value.candidates] == [Source.GOOGLE]
+
+
+async def test_rejected_network_target_stops_before_provider(tmp_path):
+    calls = []
+
+    async def blocked(url: str) -> Resource:
+        calls.append(url)
+        raise FetchError("Non-public address")
+
+    with pytest.raises(SiteUnreachable):
+        await Logoify(fetcher=blocked, cache_dir=tmp_path).find("example.org")
+    assert calls == [HOME]

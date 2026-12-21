@@ -1,0 +1,90 @@
+import json
+from dataclasses import dataclass
+from urllib.parse import urldefrag, urljoin, urlsplit
+
+from selectolax.lexbor import LexborHTMLParser
+
+from logoify.fetch import Resource
+from logoify.models import Source
+
+_MAX_LINKS = 24
+
+
+@dataclass(frozen=True)
+class Link:
+    source: Source
+    url: str
+    svg_hint: bool = False
+
+
+def page_links(page: Resource) -> list[Link]:
+    tree = LexborHTMLParser(page.data)
+    base = tree.css_first("base[href]")
+    root = _join(page.url, base.attributes.get("href")) if base else ""
+    if not root:
+        root = page.url
+    links: list[Link] = []
+    for node in tree.css("link[href],meta[content]"):
+        attrs = node.attributes
+        source = _source(attrs.get("rel"), attrs.get("name"), attrs.get("itemprop"))
+        if source is None:
+            continue
+        path = attrs.get("href") if node.tag == "link" else attrs.get("content")
+        url = _join(root, path)
+        if url:
+            svg = attrs.get("type") == "image/svg+xml" or urlsplit(
+                url
+            ).path.lower().endswith(".svg")
+            links.append(Link(source, url, svg_hint=svg))
+        if len(links) == _MAX_LINKS:
+            break
+    return links
+
+
+def manifest_links(resource: Resource) -> list[Link]:
+    document = json.loads(resource.data)
+    if not isinstance(document, dict) or not isinstance(document.get("icons"), list):
+        return []
+    links = []
+    for entry in document["icons"][:_MAX_LINKS]:
+        if not isinstance(entry, dict) or not isinstance(entry.get("src"), str):
+            continue
+        purposes = str(entry.get("purpose", "any")).lower().split()
+        if "any" not in purposes and "maskable" not in purposes:
+            continue
+        source = Source.MANIFEST if "any" in purposes else Source.MASKABLE
+        url = _join(resource.url, entry["src"])
+        if url:
+            links.append(Link(source, url))
+    return links
+
+
+def _join(base: str, path: str | None) -> str:
+    if not path or len(path) > 4096 or not path.strip():
+        return ""
+    try:
+        url = urldefrag(urljoin(base, path.strip())).url
+        return url if urlsplit(url).scheme in {"https", "http"} else ""
+    except ValueError:
+        return ""
+
+
+def _source(rel: str | None, name: str | None, itemprop: str | None) -> Source | None:
+    tokens = set(rel.lower().split()) if rel else set()
+    if "manifest" in tokens:
+        return Source.MANIFEST
+    if "apple-touch-icon" in tokens or "apple-touch-icon-precomposed" in tokens:
+        return Source.APPLE
+    if "icon" in tokens:
+        return Source.ICON
+    if "mask-icon" in tokens:
+        return Source.MASK
+    return _metadata(name, itemprop)
+
+
+def _metadata(name: str | None, itemprop: str | None) -> Source | None:
+    if name and name.lower() == "msapplication-tileimage":
+        return Source.TILE
+    if itemprop and itemprop.lower() in {"image", "logo"}:
+        return Source.METADATA
+    return None

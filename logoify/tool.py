@@ -20,7 +20,7 @@ async def save_logo(
     path: str | Path,
     *,
     size: int = 512,
-    min_size: int = 64,
+    min_size: int | None = None,
     client: Logoify | None = None,
 ) -> SavedLogo:
     destination = Path(path)

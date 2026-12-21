@@ -1,24 +1,28 @@
 import asyncio
-import json
-from dataclasses import dataclass
+from collections.abc import Iterable
 from typing import NamedTuple
 from urllib.parse import urljoin
-
-from selectolax.lexbor import LexborHTMLParser
 
 from logoify.errors import LogoNotFound, SiteUnreachable
 from logoify.fetch import Fetcher, FetchError, Resource
 from logoify.images import Format, inspect_image
+from logoify.markup import Link, manifest_links, page_links
 from logoify.models import Logo, Source
 
-_MAX_LINKS = 24
 _PARALLEL_ICONS = 4
-
-
-@dataclass(frozen=True)
-class _Link:
-    source: Source
-    url: str
+_PREFERRED_SIZE = 64
+_RESERVE_SIZE = 48
+_PRIORITY = {
+    Source.MANIFEST: 1,
+    Source.APPLE: 2,
+    Source.ICON: 3,
+    Source.TILE: 4,
+    Source.MASK: 5,
+    Source.MASKABLE: 6,
+    Source.FAVICON: 7,
+    Source.METADATA: 8,
+    Source.GOOGLE: 9,
+}
 
 
 class _Rank(NamedTuple):
@@ -26,138 +30,157 @@ class _Rank(NamedTuple):
     negative_size: int
 
 
-async def discover(domain: str, fetch: Fetcher, min_size: int) -> Logo:
+async def discover(
+    domain: str, fetch: Fetcher, min_size: int | None, *, allow_external: bool
+) -> Logo:
+    search = _Search(fetch)
+    home = f"https://{domain}/"
+    preferred = _PREFERRED_SIZE if min_size is None else min_size
+    minimum = _RESERVE_SIZE if min_size is None else min_size
+    failure = None
     try:
-        page = await fetch(f"https://{domain}/")
+        page = await fetch(home)
     except (FetchError, OSError) as exc:
-        raise SiteUnreachable(domain) from exc
-    links = await asyncio.to_thread(_links, page)
-    assets = await _expand(links, fetch)
-    candidates = await _collect(assets, fetch)
-    valid = [
-        icon
-        for icon in candidates
-        if icon.format == Format.SVG or icon.size >= min_size
-    ]
-    if valid:
-        return min(valid, key=_rank)
-    visited = {asset.url for asset in assets}
-    for fallback in _fallbacks(page):
-        if fallback.url in visited:
-            continue
-        icon = await _candidate(fallback, fetch)
-        if icon is not None:
-            if icon.size >= min_size or icon.format == Format.SVG:
-                return icon
-            candidates.append(icon)
-    raise LogoNotFound(domain, tuple(candidates))
+        if not isinstance(exc, FetchError) or exc.status_code is None:
+            raise SiteUnreachable(domain) from exc
+        failure = exc
+        if exc.status_code in {403, 404}:
+            await search.collect(_standard(home))
+    else:
+        await search.website(page, preferred)
+    best = search.best(preferred)
+    if best is not None:
+        return best
+    reserve = search.largest(minimum)
+    if reserve is not None:
+        return reserve
+    if allow_external and _public_domain(domain):
+        url = f"https://www.google.com/s2/favicons?domain={domain}&sz=128"
+        await search.collect([Link(Source.GOOGLE, url)])
+        external = search.best(minimum)
+        if external is not None:
+            return external
+    if failure is not None and not search.candidates:
+        raise SiteUnreachable(domain) from failure
+    raise LogoNotFound(domain, tuple(search.candidates))
 
 
-async def _collect(assets: list[_Link], fetch: Fetcher) -> list[Logo]:
-    candidates: list[Logo] = []
-    for offset in range(0, len(assets), _PARALLEL_ICONS):
-        batch = assets[offset : offset + _PARALLEL_ICONS]
-        requests = [_candidate(asset, fetch) for asset in batch]
-        icons = await asyncio.gather(*requests)
-        candidates.extend(icon for icon in icons if icon is not None)
-    return candidates
+class _Search:
+    def __init__(self, fetch: Fetcher):
+        self._fetch = fetch
+        self._visited: set[str] = set()
+        self.candidates: list[Logo] = []
+
+    async def website(self, page: Resource, preferred: int) -> None:
+        links = await asyncio.to_thread(page_links, page)
+        await self.collect(
+            link for link in links if link.source == Source.ICON and link.svg_hint
+        )
+        if any(icon.format == Format.SVG for icon in self.candidates):
+            return
+        assets = [
+            link
+            for link in links
+            if link.source not in {Source.MANIFEST, Source.METADATA}
+        ]
+        manifests = [link.url for link in links if link.source == Source.MANIFEST]
+        if manifests:
+            entries = await self._manifest(manifests[0])
+            assets.extend(entries)
+        await self.collect(assets)
+        if self.best(preferred) is not None:
+            return
+        metadata = [link for link in links if link.source == Source.METADATA]
+        await self.collect([*_standard(page.url), *metadata[:2]])
+        if self.best(preferred) is not None:
+            return
+        extra = [
+            Link(Source.ICON, urljoin(page.url, "/favicon.svg")),
+            Link(Source.APPLE, urljoin(page.url, "/apple-touch-icon-180x180.png")),
+        ]
+        if not manifests:
+            entries = await self._manifest(urljoin(page.url, "/site.webmanifest"))
+            extra.extend(entries)
+        await self.collect(extra)
+
+    async def collect(self, links: Iterable[Link]) -> None:
+        assets = []
+        for link in sorted(links, key=lambda item: _PRIORITY[item.source]):
+            if link.url not in self._visited:
+                self._visited.add(link.url)
+                assets.append(link)
+        for offset in range(0, len(assets), _PARALLEL_ICONS):
+            batch = assets[offset : offset + _PARALLEL_ICONS]
+            requests = [_candidate(asset, self._fetch) for asset in batch]
+            icons = await asyncio.gather(*requests)
+            self.candidates.extend(icon for icon in icons if icon is not None)
+
+    def best(self, minimum: int) -> Logo | None:
+        valid = (
+            icon
+            for icon in self.candidates
+            if icon.format == Format.SVG or icon.size >= minimum
+        )
+        return min(valid, key=_rank, default=None)
+
+    def largest(self, minimum: int) -> Logo | None:
+        valid = (icon for icon in self.candidates if icon.size >= minimum)
+        return max(valid, key=lambda icon: icon.size, default=None)
+
+    async def _manifest(self, url: str) -> list[Link]:
+        self._visited.add(url)
+        try:
+            resource = await self._fetch(url)
+            return await asyncio.to_thread(manifest_links, resource)
+        except (FetchError, OSError, ValueError, RecursionError):
+            return []
 
 
-def _fallbacks(page: Resource) -> list[_Link]:
+def _standard(home: str) -> list[Link]:
     return [
-        _Link(Source.APPLE, urljoin(page.url, "/apple-touch-icon.png")),
-        _Link(Source.FAVICON, urljoin(page.url, "/favicon.ico")),
+        Link(Source.APPLE, urljoin(home, "/apple-touch-icon.png")),
+        Link(Source.FAVICON, urljoin(home, "/favicon.ico")),
     ]
+
+
+def _public_domain(domain: str) -> bool:
+    _, separator, suffix = domain.rpartition(".")
+    return (
+        bool(separator)
+        and suffix.isalpha()
+        and suffix
+        not in {
+            "internal",
+            "intranet",
+            "local",
+            "localhost",
+            "localdomain",
+            "invalid",
+            "onion",
+            "lan",
+            "test",
+            "example",
+            "arpa",
+        }
+    )
 
 
 def _rank(icon: Logo) -> _Rank:
     if icon.source == Source.ICON and icon.format == Format.SVG:
         return _Rank(0, 0)
-    priorities = {
-        Source.MANIFEST: 1,
-        Source.APPLE: 2,
-        Source.ICON: 3,
-        Source.MASKABLE: 4,
-        Source.FAVICON: 5,
-    }
-    priority = priorities[icon.source]
+    priority = _PRIORITY[icon.source]
     if icon.format == Format.ICO and icon.source == Source.ICON:
-        priority = 5
+        priority = _PRIORITY[Source.FAVICON]
     return _Rank(priority, -icon.size)
 
 
-def _links(page: Resource) -> list[_Link]:
-    tree = LexborHTMLParser(page.data)
-    base = tree.css_first("base[href]")
-    root = page.url if base is None else _join(page.url, base.attributes.get("href"))
-    links = []
-    for node in tree.css("link[rel][href]"):
-        rel = node.attributes.get("rel")
-        source = _source(rel) if rel else None
-        url = _join(root, node.attributes.get("href"))
-        if source and url:
-            links.append(_Link(source, url))
-        if len(links) == _MAX_LINKS:
-            break
-    return links
-
-
-def _manifest(resource: Resource) -> list[_Link]:
-    document = json.loads(resource.data)
-    if not isinstance(document, dict) or not isinstance(document.get("icons"), list):
-        return []
-    links = []
-    for entry in document["icons"][:_MAX_LINKS]:
-        if not isinstance(entry, dict) or not isinstance(entry.get("src"), str):
-            continue
-        purposes = str(entry.get("purpose", "any")).lower().split()
-        if "any" not in purposes and "maskable" not in purposes:
-            continue
-        source = Source.MANIFEST if "any" in purposes else Source.MASKABLE
-        url = _join(resource.url, entry["src"])
-        if url:
-            links.append(_Link(source, url))
-    return links
-
-
-def _join(base: str, path: str | None) -> str:
-    if not path or len(path) > 4096:
-        return ""
-    try:
-        return urljoin(base, path.strip())
-    except ValueError:
-        return ""
-
-
-def _source(rel: str) -> Source | None:
-    tokens = set(rel.lower().split())
-    if "manifest" in tokens:
-        return Source.MANIFEST
-    if "apple-touch-icon" in tokens or "apple-touch-icon-precomposed" in tokens:
-        return Source.APPLE
-    if "icon" in tokens:
-        return Source.ICON
-    return None
-
-
-async def _expand(links: list[_Link], fetch: Fetcher) -> list[_Link]:
-    assets = [link for link in links if link.source != Source.MANIFEST]
-    manifest = next((link for link in links if link.source == Source.MANIFEST), None)
-    if manifest:
-        try:
-            resource = await fetch(manifest.url)
-            entries = await asyncio.to_thread(_manifest, resource)
-            assets.extend(entries)
-        except (FetchError, OSError, ValueError, RecursionError):
-            pass
-    return list(dict.fromkeys(assets))
-
-
-async def _candidate(link: _Link, fetch: Fetcher) -> Logo | None:
+async def _candidate(link: Link, fetch: Fetcher) -> Logo | None:
     try:
         resource = await fetch(link.url)
         info = await asyncio.to_thread(inspect_image, resource.data)
     except (FetchError, OSError, ValueError, RuntimeError, OverflowError, SyntaxError):
+        return None
+    if link.source == Source.METADATA and info.width != info.height:
         return None
     return Logo(
         data=resource.data,

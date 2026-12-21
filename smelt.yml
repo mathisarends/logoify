@@ -32,7 +32,7 @@ architecture:
       modules: [logoify.cache]
       may_depend_on: [models]
     discovery:
-      modules: [logoify.discovery]
+      modules: [logoify.discovery, logoify.markup]
       may_depend_on: [models, rendering, network]
       third_party: {allow: [selectolax]}
     client:

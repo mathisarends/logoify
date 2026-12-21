@@ -20,8 +20,10 @@ class Result:
     error: Exception | None = None
 
 
-async def find_logo(domain: str, *, min_size: int = 64) -> Logo:
-    async with Logoify() as client:
+async def find_logo(
+    domain: str, *, min_size: int | None = None, allow_external: bool = True
+) -> Logo:
+    async with Logoify(allow_external=allow_external) as client:
         return await client.find(domain, min_size=min_size)
 
 
@@ -34,10 +36,12 @@ class Logoify:
         fetcher: Fetcher | None = None,
         cache: Cache | None = None,
         upscaler: Upscaler = render,
+        allow_external: bool = True,
     ):
         self._cache = FileCache(cache_dir, ttl=cache_ttl) if cache is None else cache
         self._fetch = HttpFetcher() if fetcher is None else fetcher
         self._upscaler = upscaler
+        self._allow_external = allow_external
 
     async def __aenter__(self) -> Self:
         return self
@@ -51,7 +55,11 @@ class Logoify:
         pass
 
     async def find_many(
-        self, domains: Iterable[str], *, concurrency: int = 10, min_size: int = 64
+        self,
+        domains: Iterable[str],
+        *,
+        concurrency: int = 10,
+        min_size: int | None = None,
     ) -> AsyncIterator[Result]:
         if concurrency < 1:
             raise ValueError("concurrency must be positive")
@@ -85,14 +93,16 @@ class Logoify:
                 task.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
 
-    async def find(self, domain: str, *, min_size: int = 64) -> Logo:
+    async def find(self, domain: str, *, min_size: int | None = None) -> Logo:
         domain = _normalize(domain)
-        if min_size < 1:
+        if min_size is not None and min_size < 1:
             raise ValueError("min_size must be positive")
-        key = f"v1:{domain}:{min_size}"
+        key = f"v2:{domain}:{min_size}:{self._allow_external}"
         logo = await self._cache.get(key)
         if logo is None:
-            logo = await discover(domain, self._fetch, min_size)
+            logo = await discover(
+                domain, self._fetch, min_size, allow_external=self._allow_external
+            )
             await self._cache.put(key, logo)
         return logo.with_upscaler(self._upscaler)
 

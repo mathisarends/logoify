@@ -14,6 +14,10 @@ class Source(StrEnum):
     MASKABLE = "maskable"
     APPLE = "apple-touch-icon"
     FAVICON = "favicon"
+    MASK = "mask-icon"
+    TILE = "tile"
+    METADATA = "metadata"
+    GOOGLE = "google-s2"
 
 
 class Logo(BaseModel):

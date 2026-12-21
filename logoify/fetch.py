@@ -14,7 +14,9 @@ _TIMEOUT_SECONDS = 10
 
 
 class FetchError(Exception):
-    pass
+    def __init__(self, message: str, *, status_code: int | None = None):
+        self.status_code = status_code
+        super().__init__(message)
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,9 @@ class HttpFetcher:
         try:
             async with asyncio.timeout(_TIMEOUT_SECONDS):
                 return await self._download(url)
+        except httpx2.HTTPStatusError as exc:
+            status = exc.response.status_code
+            raise FetchError(f"HTTP {status} for {url}", status_code=status) from exc
         except (OSError, ValueError, httpx2.HTTPError, httpx2.InvalidURL) as exc:
             raise FetchError(f"Cannot fetch {url}") from exc
 
