@@ -1,8 +1,10 @@
 import json
+from importlib.util import find_spec
 
+import pytest
 from PIL import Image
 
-from logoify import Logoify, save_logo
+from logoify import Logoify, SavedVector, save_logo
 from tests.test_client import Website
 
 
@@ -18,3 +20,34 @@ async def test_report_tool_reports_actual_capped_size_and_source(tmp_path):
         "source": "icon",
         "url": "https://cdn.test/96.png",
     }
+
+
+async def test_report_svg_preserves_original_paths(tmp_path):
+    client = Logoify(cache_dir=tmp_path, fetcher=Website("icon.svg"))
+    path = tmp_path / "report" / "example.svg"
+    saved = await save_logo("example.org", path, client=client)
+    assert isinstance(saved, SavedVector)
+    assert not saved.traced
+    assert saved.size == 16
+    assert b"<circle" in path.read_bytes()
+
+
+@pytest.mark.skipif(find_spec("vtracer") is None, reason="requires vector extra")
+async def test_report_svg_has_paths_and_reports_tracing(tmp_path):
+    client = Logoify(cache_dir=tmp_path, fetcher=Website("96.png"))
+    path = tmp_path / "report" / "example.svg"
+    saved = await save_logo("example.org", path, client=client)
+    assert isinstance(saved, SavedVector)
+    assert saved.traced
+    assert saved.size == 96
+    assert b"<path" in path.read_bytes()
+    assert b"<image" not in path.read_bytes()
+
+
+async def test_missing_vector_does_not_replace_an_existing_slide_asset(tmp_path):
+    client = Logoify(cache_dir=tmp_path, fetcher=Website("32.png"))
+    path = tmp_path / "existing.svg"
+    path.write_bytes(b"original")
+    with pytest.raises(ValueError, match="vector"):
+        await save_logo("example.org", path, client=client, min_size=32)
+    assert path.read_bytes() == b"original"

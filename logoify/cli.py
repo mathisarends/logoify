@@ -14,8 +14,10 @@ def main() -> int:
         description="Save a website icon and print JSON metadata."
     )
     parser.add_argument("domain")
-    parser.add_argument("path", type=Path)
-    parser.add_argument("--size", type=int, default=512)
+    parser.add_argument("path", type=Path, help="PNG or vector-only SVG destination")
+    parser.add_argument(
+        "--size", type=int, default=512, help="Target PNG side in pixels"
+    )
     parser.add_argument(
         "--min-size", type=int, help="Enforce a strict minimum raster size"
     )

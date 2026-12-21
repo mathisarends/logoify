@@ -4,7 +4,7 @@ from .errors import LogoNotFound, SiteUnreachable
 from .fetch import Fetcher, FetchError, HttpFetcher, Resource
 from .images import Format, Upscaler
 from .models import Logo, Source
-from .tool import SavedLogo, save_logo
+from .tool import SavedLogo, SavedVector, save_logo
 
 __all__ = [
     "Cache",
@@ -19,6 +19,7 @@ __all__ = [
     "Resource",
     "Result",
     "SavedLogo",
+    "SavedVector",
     "SiteUnreachable",
     "Source",
     "Upscaler",

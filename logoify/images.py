@@ -54,8 +54,8 @@ def render(data: bytes, *, size: int, output: Format) -> bytes:
         return _png(_decode(render_svg(data, size)), size)
     image = _decode(data)
     pixels = min(image.size)
-    if pixels >= 128 and (size > max(image.size) or output == Format.SVG):
-        svg = trace(image)
+    if output == Format.SVG or (pixels >= 128 and size > max(image.size)):
+        svg = trace(image, allow_gradient=output == Format.SVG)
         if svg is not None:
             if output == Format.SVG:
                 return svg

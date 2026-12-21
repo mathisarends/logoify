@@ -1,7 +1,8 @@
 from importlib.util import find_spec
 from io import BytesIO
+from typing import NamedTuple
 
-from PIL import Image, ImageChops, ImageStat
+from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
 from logoify.svg import render_svg
 
@@ -12,31 +13,152 @@ if find_spec("vtracer"):
     _tracer = vtracer
 
 
-def trace(image: Image.Image) -> bytes | None:
-    if _tracer is None or max(image.size) > 1024 or not _flat(image):
+class _RGB(NamedTuple):
+    red: int
+    green: int
+    blue: int
+
+
+def trace(image: Image.Image, *, allow_gradient: bool) -> bytes | None:
+    if _tracer is None or min(image.size) < 48 or max(image.size) > 1024:
+        return None
+    palette = _palette(image)
+    if palette is None:
         return None
     try:
-        svg: bytes = _tracer.convert_pixels(
-            image.tobytes(), image.width, image.height
-        ).encode()
-        png = render_svg(svg, max(image.size))
-        with Image.open(BytesIO(png)) as rendered:
-            if rendered.size == image.size and _matches(image, rendered):
-                return svg
+        colors = palette.getpalette()
+        if (
+            colors is not None
+            and len(colors) == 3
+            and image.getchannel("A").getextrema() == (255, 255)
+        ):
+            if not allow_gradient:
+                return None
+            svg = _gradient(image, _RGB(*colors))
+        else:
+            svg = _paths(image, palette)
+        if svg is not None and _matches(image, svg):
+            return svg
     except (ValueError, RuntimeError, OSError):
         return None
     return None
 
 
-def _flat(image: Image.Image) -> bool:
-    sample = image.resize((64, 64), Image.Resampling.NEAREST).convert("RGBa")
+def _gradient(image: Image.Image, background: _RGB) -> bytes | None:
+    rgb = image.convert("RGB")
+    flat = Image.new("RGB", image.size, background)
+    distance = ImageChops.difference(rgb, flat).convert("L")
+    peak = ImageStat.Stat(distance).extrema[0][1]
+    if peak < 40:
+        return None
+    alpha = distance.point(lambda value: min(255, round(value * 255 / peak)))
+    inner = alpha.point(lambda value: 255 if value > 160 else 0).filter(
+        ImageFilter.MinFilter(3)
+    )
+    bounds = inner.getbbox()
+    if bounds is None:
+        return None
+    _, top, _, bottom = bounds
+    band = max(1, (bottom - top) // 6)
+    start = _median(rgb, inner, top=top, bottom=top + band)
+    end = _median(rgb, inner, top=bottom - band, bottom=bottom)
+    mask = Image.new("RGBA", image.size)
+    mask.putalpha(alpha)
+    palette = Image.new("P", (1, 1))
+    palette.putpalette([0, 0, 0])
+    paths = _paths(mask, palette, curved=True)
+    y1 = (top + band / 2) / image.height
+    y2 = (bottom - band / 2) / image.height
+    paint = (
+        f'<defs><linearGradient id="shade" gradientUnits="userSpaceOnUse" '
+        f'x1="0" x2="0" y1="{y1:.2%}" y2="{y2:.2%}">'
+        f'<stop stop-color="#{start}"/><stop offset="1" stop-color="#{end}"/>'
+        f'</linearGradient></defs><rect width="100%" height="100%" '
+        f'fill="#{bytes(background).hex()}"/>'
+    )
+    shaded = paths.replace(b'fill="#000000"', b'fill="url(#shade)"')
+    return shaded.replace(b"<path ", paint.encode() + b"<path ", 1)
+
+
+def _median(image: Image.Image, mask: Image.Image, *, top: int, bottom: int) -> str:
+    box = (0, top, image.width, bottom)
+    stats = ImageStat.Stat(image.crop(box), mask.crop(box))
+    return bytes(stats.median).hex()
+
+
+def _paths(image: Image.Image, palette: Image.Image, *, curved: bool = False) -> bytes:
+    if _tracer is None:
+        raise ValueError("Missing vector extra")
+    cleaned = _prepare(image, palette)
+    config = (
+        _tracer.Config(mode="spline", corner_threshold=50, simplify=0.7, optimize=0)
+        if curved
+        else _tracer.Config(mode="polygon", simplify=1.5, filter_speckle=3)
+    )
+    svg: bytes = _tracer.convert_pixels(
+        cleaned.tobytes(), cleaned.width, cleaned.height, config
+    ).encode()
+    viewport = (
+        f'viewBox="0 0 {cleaned.width} {cleaned.height}" '
+        f'width="{image.width}" height="{image.height}"'
+    )
+    dimensions = f'width="{cleaned.width}" height="{cleaned.height}"'
+    return svg.replace(dimensions.encode(), viewport.encode(), 1)
+
+
+def _palette(image: Image.Image) -> Image.Image | None:
+    sample = (
+        image.resize((64, 64), Image.Resampling.NEAREST).convert("RGBa").convert("RGBA")
+    )
     colors = sample.getcolors(4096)
     if colors is None:
-        return False
-    return sum(sorted((count for count, _ in colors), reverse=True)[:16]) >= 0.9 * 4096
+        return None
+    common = sorted(colors, key=lambda pair: pair[0], reverse=True)[:16]
+    if sum(count for count, _ in common) < 0.83 * 4096:
+        return None
+    inks: list[_RGB] = []
+    for count, pixel in common:
+        if not isinstance(pixel, tuple) or count < 0.02 * 4096 or pixel[3] < 240:
+            continue
+        rgb = _RGB(pixel[0], pixel[1], pixel[2])
+        if all(_distance(rgb, ink) >= 20 for ink in inks):
+            inks.append(rgb)
+    if not inks:
+        return None
+    palette = Image.new("P", (1, 1))
+    channels = [channel for ink in inks for channel in ink]
+    palette.putpalette(channels)
+    return palette
 
 
-def _matches(original: Image.Image, result: Image.Image) -> bool:
-    delta = ImageChops.difference(original.convert("RGBa"), result.convert("RGBa"))
+def _distance(left: _RGB, right: _RGB) -> int:
+    return max(abs(a - b) for a, b in zip(left, right, strict=True))
+
+
+def _prepare(image: Image.Image, palette: Image.Image) -> Image.Image:
+    scale = max(1, 576 // max(image.size))
+    padded = ImageOps.expand(image, 2)
+    large = padded.resize(
+        (padded.width * scale, padded.height * scale), Image.Resampling.BICUBIC
+    )
+    blur = ImageFilter.GaussianBlur(radius=scale * 0.38)
+    smooth = large.convert("RGBa").filter(blur).convert("RGBA")
+    margin = 2 * scale
+    cropped = smooth.crop(
+        (margin, margin, smooth.width - margin, smooth.height - margin)
+    )
+    alpha = cropped.getchannel("A").point(lambda value: 255 if value >= 128 else 0)
+    solid = cropped.convert("RGB").quantize(palette=palette, dither=Image.Dither.NONE)
+    result = solid.convert("RGBA")
+    result.putalpha(alpha)
+    return result
+
+
+def _matches(original: Image.Image, svg: bytes) -> bool:
+    png = render_svg(svg, min(1024, 4 * max(original.size)))
+    with Image.open(BytesIO(png)) as rendered:
+        scaled = rendered.resize(original.size, Image.Resampling.LANCZOS)
+        delta = ImageChops.difference(original.convert("RGBa"), scaled.convert("RGBa"))
     stats = ImageStat.Stat(delta)
-    return max(stats.mean) <= 3 and max(stats.rms) <= 15
+    mean_limit = 4 if min(original.size) < 128 else 3
+    return max(stats.mean) <= mean_limit and max(stats.rms) <= 15

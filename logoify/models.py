@@ -6,6 +6,7 @@ from typing import Self
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from logoify.images import Format, Upscaler, render
+from logoify.svg import inspect_svg
 
 
 class Source(StrEnum):
@@ -47,10 +48,18 @@ class Logo(BaseModel):
             self._upscaler, self.data, size=size, output=Format.PNG
         )
 
-    async def to_svg(self, size: int = 512) -> bytes:
-        return await asyncio.to_thread(
+    async def to_svg(self, size: int = 512, *, require_vector: bool = False) -> bytes:
+        svg = await asyncio.to_thread(
             self._upscaler, self.data, size=size, output=Format.SVG
         )
+        if require_vector:
+            try:
+                await asyncio.to_thread(inspect_svg, svg)
+            except ValueError as exc:
+                raise ValueError(
+                    "No faithful vector available. Install logoify[vector] or use PNG."
+                ) from exc
+        return svg
 
     async def save(self, path: str | Path, *, size: int = 512) -> Path:
         destination = Path(path)

@@ -62,7 +62,23 @@ async def test_flat_artwork_becomes_paths():
 
 
 async def test_small_raster_stays_embedded_in_svg():
-    assert b"data:image/png;base64," in await original("64.png").to_svg()
+    assert b"data:image/png;base64," in await original("32.png").to_svg()
+
+
+async def test_strict_svg_refuses_raster_wrappers():
+    with pytest.raises(ValueError, match="vector"):
+        await original("32.png").to_svg(require_vector=True)
+
+
+@pytest.mark.skipif(find_spec("vtracer") is None, reason="requires vector extra")
+async def test_small_flat_icon_gets_scalable_paths_and_keeps_png_limit():
+    logo = original("64.png")
+    svg = await logo.to_svg(require_vector=True)
+    assert b"viewBox=" in svg
+    assert b"<path" in svg
+    assert b"<image" not in svg
+    with Image.open(BytesIO(await logo.to_png(2048))) as png:
+        assert png.size == (128, 128)
 
 
 @pytest.mark.skipif(find_spec("vtracer") is None, reason="requires vector extra")
@@ -82,6 +98,21 @@ async def test_gradient_stays_raster():
     gradient.save(buffer, format="PNG")
     logo = original("128.png").model_copy(update={"data": buffer.getvalue()})
     assert b"data:image/png;base64," in await logo.to_svg()
+
+
+@pytest.mark.skipif(find_spec("vtracer") is None, reason="requires vector extra")
+async def test_gradient_on_a_solid_background_keeps_its_shading_in_vector_output():
+    image = Image.new("RGBA", (128, 128), "white")
+    gradient = (
+        Image.linear_gradient("L").resize((64, 64)).point(lambda value: 80 + value // 8)
+    )
+    image.paste(gradient.convert("RGBA"), (32, 32))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    logo = original("128.png").model_copy(update={"data": buffer.getvalue()})
+    svg = await logo.to_svg(require_vector=True)
+    assert b"<linearGradient" in svg
+    assert b"<path" in svg
 
 
 @pytest.mark.parametrize(

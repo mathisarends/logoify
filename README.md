@@ -20,8 +20,8 @@ await logo.save("viadee.png", size=512)
 ## Report tool
 
 Use the async function directly in an agent or invoke the equivalent command.
-Both create missing parent directories and overwrite the supplied PNG path.
-Choose the destination in the report workspace.
+Both create missing parent directories and overwrite the supplied PNG or SVG
+path after rendering succeeds. Choose the destination in the report workspace.
 
 ```python
 from logoify import save_logo
@@ -32,11 +32,34 @@ metadata = saved.model_dump(mode="json")
 
 ```bash
 uv run logoify viadee.de report/viadee.png --size 512 --min-size 64
+uv run --extra vector logoify adidas.com report/adidas.svg
 ```
 
 The CLI writes one JSON object with the absolute `path`, actual pixel `size`,
 `source` and final asset `url`. Lookup failures produce JSON on stderr and exit 1.
 A 96 px original yields a 192 px PNG even when the requested size is 512.
+
+For a title slide, use `await save_logo("adidas.com", "report/adidas.svg")`.
+The report tool requires real vector content for SVG output. It returns a
+`SavedVector` whose `traced` flag distinguishes a reconstruction from an
+original SVG. Here `size` is the shorter intrinsic side. Resize the artwork
+in the slide editor. The `--size` option controls PNG resolution.
+If the vector extra is missing or tracing loses too much detail, the tool
+raises `ValueError` and leaves any existing SVG untouched. Use PNG as a
+fallback. Check traced contours and colors before publishing a large mark.
+
+## External fallback and privacy
+
+When the site cannot provide a usable icon, Logoify may send the bare domain
+to Google's public S2 favicon service. This includes sites returning HTTP
+errors. The service can change or have stale icons. A hit is labeled
+`google-s2`. Logoify skips this step on DNS failures, blocked addresses and
+connection errors. It never uses a browser.
+
+Use `Logoify(allow_external=False)`, `find_logo(domain, allow_external=False)`
+or CLI `--no-external` to disable this service. Pass the configured client
+to `save_logo(..., client=client)` to do the same in an agent. The site may
+still reference its own CDN or redirect to another host.
 
 ## Batches and storage
 
@@ -61,7 +84,8 @@ Supply bare domains. Name resolution from company names, browser rendering,
 header logos and image search are outside the scope of this library.
 
 Successful lookups cache the original bytes and metadata for 90 days under
-`~/.cache/logoify`, keyed by normalized domain and minimum size. Set
+`~/.cache/logoify`, keyed by normalized domain, minimum size and external
+fallback setting. Set
 `cache_ttl=timedelta(0)` to force a fresh lookup. The constructor also accepts
 custom `fetcher`, `cache` and `upscaler` implementations. The callable fetcher
 owns URL validation and download limits. The callable upscaler runs in a worker
@@ -69,22 +93,33 @@ thread. A cache implements async `get` and `put`.
 
 ## Selection and output
 
-Logoify prefers a linked SVG, then a manifest icon, an Apple touch icon
-and a linked raster icon. Maskable-only entries are reserves. If no linked
-icon qualifies, it checks `/apple-touch-icon.png` and `/favicon.ico`.
-The shortest decoded side determines raster eligibility. SVGs scale freely.
+Logoify checks likely SVG links first and skips further downloads on a
+confirmed SVG. It then prefers a manifest icon, an Apple touch icon and a
+linked raster icon. Tile, mask and maskable-only entries are reserves.
+For gaps it checks standard icon paths, square image metadata, a size-specific
+Apple touch icon, `/favicon.svg` and an unlinked `/site.webmanifest`.
+Among equal-size ICO frames the highest color depth wins.
+
+The shorter decoded side determines raster eligibility. By default the target
+is 64 px. If no such icon is available, a 48–63 px original can fill the gap
+before contacting the external service. Set `min_size=64` for a strict floor.
+Any explicit minimum applies to all raster sources. SVGs scale freely.
 The frozen Pydantic `Logo` contains `data`, `format`, `width`, `height`,
 `source` and `url`. Its `size` property is the shorter side.
 
 - `await logo.to_png(size=512)` returns PNG bytes. Output is square, up to 4096 px.
   Raster originals below 128 px enlarge at most 2×.
-- Install the `vector` extra for optional tracing. On enlargement, flat artwork
-  from 128 through 1024 px is traced and rendered back for comparison.
-  Gradients and traces with excessive pixel error use Lanczos. Without the
-  extra all raster resizing uses Lanczos.
+- Install the `vector` extra for tracing. PNG enlargement attempts tracing
+  for flat originals from 128 through 1024 px. Smaller images always keep
+  the 2× limit for PNG. Lanczos handles unsupported images and failed traces.
+- SVG export can trace originals from 48 through 1024 px. Logoify estimates
+  the palette, smooths edges at a higher working resolution and renders the
+  paths back for a pixel comparison including alpha. A simple vertical
+  gradient on a solid background can be reconstructed for SVG output.
 - `await logo.to_svg()` returns the original SVG or a verified trace. When
-  neither is available, the SVG embeds a PNG. `save` selects SVG only for
-  a `.svg` extension. Treat external SVG as untrusted and use PNG for reports.
+  neither is available, the SVG embeds a PNG. Pass `require_vector=True`
+  to reject that fallback. `logo.save` selects SVG only for a `.svg` extension.
+  Treat external SVG as untrusted. Prefer PNG when embedding untrusted content.
 
 The built-in fetcher checks public addresses at every redirect, pins the
 connection to a verified IP and preserves the TLS server name. It limits each
@@ -106,10 +141,9 @@ Use the pinned Python 3.13 for development. Smelt requires Python 3.12+.
 The hooks run Ruff, mypy, ty, Pylint and Smelt. Run
 `uv run smelt context logoify/client.py` before editing a module.
 
-The tests use local fixtures and mock HTTP. Run `uv run -m scripts.live`
-separately for a fresh 30-company check. Inspect `.live/contact.png` to
-confirm that the rendered images are recognizable.
-
-On 2026-12-21, 24 of 30 sites produced recognizable icons with the default
-64 px minimum. The homepages for sap.com and adidas.com failed to load.
-Google, Amazon, NVIDIA and DHL had no qualifying icon in that run.
+The tests use local fixtures and mock HTTP. Run
+`uv run --extra vector -m scripts.live` separately for a fresh 30-company
+check. Inspect `.live/contact.png` and use `.live/report-icons.zip` for
+the SVGs, PNG fallbacks and source metadata. The December 2026 sample
+produced 30 usable icons, including 7 original SVGs and 23 traced SVGs.
+Site availability, source quality and external results vary across runs.
