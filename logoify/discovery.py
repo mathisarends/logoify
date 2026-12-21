@@ -50,9 +50,9 @@ async def discover(
     if reserve is not None:
         return reserve
     if allow_external and _public_domain(host):
-        url = f"https://www.google.com/s2/favicons?domain={host}&sz=128"
-        await search.collect([Link(Source.GOOGLE, url)])
-        external = search.best(minimum)
+        external = await search.external(
+            host, minimum, failed=isinstance(page, FetchError)
+        )
         if external is not None:
             return external
     if isinstance(page, FetchError) and not search.candidates:
@@ -122,6 +122,18 @@ class _Search:
             entries = await self._manifest(urljoin(page.url, "/site.webmanifest"))
             extra.extend(entries)
         await self.collect(extra)
+
+    async def external(self, host: str, minimum: int, *, failed: bool) -> Logo | None:
+        names = [host]
+        if failed and host.count(".") == 1 and not host.startswith("www."):
+            names.append(f"www.{host}")
+        for name in names:
+            url = f"https://www.google.com/s2/favicons?domain={name}&sz=128"
+            await self.collect([Link(Source.GOOGLE, url)])
+            candidate = self.best(minimum)
+            if candidate is not None:
+                return candidate
+        return None
 
     async def collect(self, links: Iterable[Link]) -> None:
         assets = []

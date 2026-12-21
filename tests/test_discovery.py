@@ -129,6 +129,19 @@ async def test_provider_cannot_override_explicit_size(tmp_path):
     assert [item.source for item in failure.value.candidates] == [Source.GOOGLE]
 
 
+async def test_forbidden_host_with_small_provider_icon_checks_www_once(tmp_path):
+    alternate = PROVIDER.replace("domain=example.org", "domain=www.example.org")
+    pages = Pages(
+        {
+            PROVIDER: (FIXTURES / "32.png").read_bytes(),
+            alternate: (FIXTURES / "128.png").read_bytes(),
+        }
+    )
+    logo = await Logoify(fetcher=pages, cache_dir=tmp_path).find("example.org")
+    assert logo.url == alternate
+    assert pages.calls[-2:] == [PROVIDER, alternate]
+
+
 async def test_rejected_network_target_stops_before_provider(tmp_path):
     calls = []
 

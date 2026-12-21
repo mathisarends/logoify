@@ -53,7 +53,9 @@ fallback. Check traced contours and colors before publishing a large mark.
 If the domain fails DNS resolution, Logoify also tries the `www.` host once.
 When the site cannot provide a usable icon, Logoify may send the resolved
 hostname to Google's public S2 favicon service. This includes HTTP errors
-and read timeouts. The service can change or have stale icons. A hit is
+and read timeouts. For a failed two-label host such as `example.org` with
+no suitable S2 result, it tries S2 for `www.example.org` once. The service
+can change or have stale icons. A hit is
 labeled `google-s2`. Logoify skips this step on unresolved names, blocked
 addresses and connection errors. It never uses a browser.
 
@@ -98,7 +100,8 @@ Logoify checks likely SVG links first and skips further downloads on a
 confirmed SVG. It then prefers a manifest icon, an Apple touch icon and a
 linked raster icon. Tile, mask and maskable-only entries are reserves.
 For undersized Shopify thumbnails it tries up to two original files with
-the version preserved. It also checks standard icon paths, square image metadata, a size-specific
+the version preserved. It also checks standard icon paths, square image
+metadata, a size-specific
 Apple touch icon, `/favicon.svg` and an unlinked `/site.webmanifest`.
 Among equal-size ICO frames the highest color depth wins.
 
