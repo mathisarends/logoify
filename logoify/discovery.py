@@ -42,14 +42,23 @@ async def discover(domain: str, fetch: Fetcher, min_size: int) -> Logo:
     ]
     if valid:
         return min(valid, key=_rank)
-    fallback = _Link(Source.FAVICON, urljoin(page.url, "/favicon.ico"))
-    if fallback.url not in {asset.url for asset in assets}:
+    visited = {asset.url for asset in assets}
+    for fallback in _fallbacks(page):
+        if fallback.url in visited:
+            continue
         icon = await _candidate(fallback, fetch)
         if icon is not None:
             if icon.size >= min_size or icon.format == Format.SVG:
                 return icon
             candidates.append(icon)
     raise LogoNotFound(domain, tuple(candidates))
+
+
+def _fallbacks(page: Resource) -> list[_Link]:
+    return [
+        _Link(Source.APPLE, urljoin(page.url, "/apple-touch-icon.png")),
+        _Link(Source.FAVICON, urljoin(page.url, "/favicon.ico")),
+    ]
 
 
 def _rank(icon: Logo) -> _Rank:

@@ -1,5 +1,6 @@
 import asyncio
 import socket
+import zlib
 from dataclasses import dataclass
 from ipaddress import ip_address
 from typing import Protocol
@@ -50,7 +51,8 @@ class HttpFetcher:
                 address = await _resolve(target)
                 headers = {
                     "Host": target.netloc.decode("ascii"),
-                    "Accept-Encoding": "identity",
+                    "Accept-Encoding": "gzip",
+                    "User-Agent": "logoify/0.1 (+https://github.com/mathisarends/logoify)",
                 }
                 extensions = {"sni_hostname": target.raw_host.decode("ascii")}
                 client.cookies.clear()
@@ -85,11 +87,28 @@ async def _resolve(url: httpx2.URL) -> str:
 
 
 async def _read(response: httpx2.Response) -> bytes:
-    if response.headers.get("content-encoding", "identity") != "identity":
+    encoding = response.headers.get("content-encoding", "identity").lower()
+    if encoding not in {"identity", "gzip"}:
         raise FetchError("Unexpected content encoding")
     data = bytearray()
-    async for chunk in response.aiter_bytes():
+    chunks = (
+        response.aiter_bytes() if response.is_stream_consumed else response.aiter_raw()
+    )
+    async for chunk in chunks:
         if len(data) + len(chunk) > _MAX_BYTES:
             raise FetchError("Response too large")
         data.extend(chunk)
+    if encoding == "gzip":
+        return await asyncio.to_thread(_inflate, data)
     return bytes(data)
+
+
+def _inflate(data: bytearray) -> bytes:
+    decoder = zlib.decompressobj(wbits=31)
+    try:
+        body = decoder.decompress(data, _MAX_BYTES + 1)
+    except zlib.error as exc:
+        raise FetchError("Invalid gzip") from exc
+    if len(body) > _MAX_BYTES or not decoder.eof or decoder.unused_data:
+        raise FetchError("Invalid or oversized gzip")
+    return body

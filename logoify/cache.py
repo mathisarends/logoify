@@ -21,8 +21,15 @@ class Cache(Protocol):
 
 
 class FileCache:
-    def __init__(self, directory: str | Path, *, ttl: timedelta = timedelta(days=90)):
-        self._directory = Path(directory)
+    def __init__(
+        self,
+        directory: str | Path | None = None,
+        *,
+        ttl: timedelta = timedelta(days=90),
+    ):
+        self._directory = (
+            Path.home() / ".cache" / "logoify" if directory is None else Path(directory)
+        )
         self._ttl = ttl
 
     async def get(self, key: str) -> Logo | None:

@@ -1,3 +1,4 @@
+from importlib import import_module
 from importlib.util import find_spec
 from io import BytesIO
 from pathlib import Path
@@ -54,6 +55,25 @@ async def test_flat_artwork_becomes_paths():
 
 async def test_small_raster_stays_embedded_in_svg():
     assert b"data:image/png;base64," in await original("64.png").to_svg()
+
+
+@pytest.mark.skipif(find_spec("vtracer") is None, reason="requires vector extra")
+async def test_bad_trace_falls_back_to_lanczos(monkeypatch):
+    def wrong_shape(*args):
+        return (FIXTURES / "icon.svg").read_text()
+
+    monkeypatch.setattr(import_module("vtracer"), "convert_pixels", wrong_shape)
+    png = await original("128.png").to_png(512)
+    with Image.open(BytesIO(png)) as image:
+        assert image.getpixel((256, 256)) == (255, 221, 51, 255)
+
+
+async def test_gradient_stays_raster():
+    gradient = Image.linear_gradient("L").convert("RGBA")
+    buffer = BytesIO()
+    gradient.save(buffer, format="PNG")
+    logo = original("128.png").model_copy(update={"data": buffer.getvalue()})
+    assert b"data:image/png;base64," in await logo.to_svg()
 
 
 @pytest.mark.parametrize(

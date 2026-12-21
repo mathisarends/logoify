@@ -1,3 +1,4 @@
+import gzip
 import socket
 
 import httpx2
@@ -51,4 +52,24 @@ async def test_limits_body_without_trusting_content_length(public_dns):
 
     fetcher = HttpFetcher(transport=httpx2.MockTransport(oversized))
     with pytest.raises(FetchError, match="too large"):
+        await fetcher("https://example.org/")
+
+
+async def test_accepts_compressed_manifest(public_dns):
+    def manifest(request):
+        body = httpx2.ByteStream(gzip.compress(b'{"icons":[]}'))
+        return httpx2.Response(200, headers={"content-encoding": "gzip"}, stream=body)
+
+    fetcher = HttpFetcher(transport=httpx2.MockTransport(manifest))
+    result = await fetcher("https://example.org/site.webmanifest")
+    assert result.data == b'{"icons":[]}'
+
+
+async def test_limits_inflated_body(public_dns):
+    def oversized(request):
+        body = httpx2.ByteStream(gzip.compress(b"x" * 4_194_305))
+        return httpx2.Response(200, headers={"content-encoding": "gzip"}, stream=body)
+
+    fetcher = HttpFetcher(transport=httpx2.MockTransport(oversized))
+    with pytest.raises(FetchError, match="oversized"):
         await fetcher("https://example.org/")

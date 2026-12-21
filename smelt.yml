@@ -3,7 +3,7 @@ version: 4
 
 project:
   source_roots: [.]
-  root_packages: [logoify]
+  root_packages: [logoify, scripts]
   test_roots: [tests]
 
 architecture:
@@ -12,6 +12,10 @@ architecture:
     type_checking_cycles: ignore
   default_third_party: deny
   layers:
+    validation:
+      modules: [scripts]
+      may_depend_on: [api]
+      third_party: {allow: [PIL]}
     rendering:
       modules: [logoify.images, logoify.svg, logoify.vector]
       may_depend_on: []

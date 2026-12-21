@@ -35,10 +35,7 @@ class Logoify:
         cache: Cache | None = None,
         upscaler: Upscaler = render,
     ):
-        directory = (
-            Path.home() / ".cache" / "logoify" if cache_dir is None else Path(cache_dir)
-        )
-        self._cache = FileCache(directory, ttl=cache_ttl) if cache is None else cache
+        self._cache = FileCache(cache_dir, ttl=cache_ttl) if cache is None else cache
         self._fetch = HttpFetcher() if fetcher is None else fetcher
         self._upscaler = upscaler
 

@@ -14,6 +14,7 @@ class Format(StrEnum):
     SVG = "svg"
     PNG = "png"
     ICO = "ico"
+    WEBP = "webp"
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,8 @@ def inspect_image(data: bytes) -> Dimensions:
         return Dimensions(Format.SVG, width, height)
     image = _decode(data)
     kind = Format.ICO if data.startswith(b"\0\0\1\0") else Format.PNG
+    if data.startswith(b"RIFF"):
+        kind = Format.WEBP
     return Dimensions(kind, image.width, image.height)
 
 
@@ -66,7 +69,11 @@ def render(data: bytes, *, size: int, output: Format) -> bytes:
 
 
 def _decode(data: bytes) -> Image.Image:
-    with Image.open(BytesIO(data), formats=("PNG", "ICO")) as image:
+    try:
+        source = Image.open(BytesIO(data), formats=("PNG", "ICO", "WEBP"))
+    except Image.DecompressionBombError as exc:
+        raise ValueError("Oversized icon") from exc
+    with source as image:
         if max(image.size) > 4096:
             raise ValueError("Icon dimensions too large")
         rgba = image.convert("RGBA")
