@@ -149,6 +149,11 @@ Use the pinned Python 3.13 for development. Smelt requires Python 3.12+.
 The hooks run Ruff, mypy, ty, Pylint and Smelt. Run
 `uv run smelt context logoify/client.py` before editing a module.
 
+Smelt inherits the [House Policy](https://github.com/mathisarends/smelt/tree/v0.31.0/policies).
+Keep the `smelt-cli` pin and the `house-policy` Git tag in `pyproject.toml`
+on the same release. After an upgrade, run `uv lock`, `uv sync --extra vector`
+and `uv run smelt check`.
+
 ## Live integration checks
 
 The default test suite uses local fixtures and mock HTTP. Run the separate

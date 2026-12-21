@@ -20,7 +20,7 @@ class Format(StrEnum):
     AVIF = "avif"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Dimensions:
     format: Format
     width: int

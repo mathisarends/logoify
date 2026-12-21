@@ -13,7 +13,7 @@ from logoify.images import Upscaler, render
 from logoify.models import Logo
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Result:
     domain: str
     logo: Logo | None = None

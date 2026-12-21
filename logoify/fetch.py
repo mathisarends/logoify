@@ -26,7 +26,7 @@ class FetchError(Exception):
         super().__init__(message)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Resource:
     url: str
     data: bytes

@@ -4,6 +4,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from io import BytesIO
+from itertools import chain
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -55,7 +56,7 @@ _DOMAINS = [
 ]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _Asset:
     domain: str
     original: Logo
@@ -69,7 +70,7 @@ class _Asset:
         return f"{self.domain}.{suffix}"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _Check:
     domain: str
     status: str
@@ -90,7 +91,7 @@ def sample(*, wide: bool) -> dict[str, list[str]]:
 async def run_sample(
     client: Logoify, directory: Path, groups: dict[str, list[str]]
 ) -> list[dict[str, str | int]]:
-    domains = [domain for group in groups.values() for domain in group]
+    domains = list(chain.from_iterable(groups.values()))
     if not domains or len(domains) != len(set(domains)):
         raise ValueError("Expected distinct domains")
     checks = {}
