@@ -14,8 +14,15 @@ _TIMEOUT_SECONDS = 10
 
 
 class FetchError(Exception):
-    def __init__(self, message: str, *, status_code: int | None = None):
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        read_timeout: bool = False,
+    ):
         self.status_code = status_code
+        self.read_timeout = read_timeout
         super().__init__(message)
 
 
@@ -43,6 +50,8 @@ class HttpFetcher:
         except httpx2.HTTPStatusError as exc:
             status = exc.response.status_code
             raise FetchError(f"HTTP {status} for {url}", status_code=status) from exc
+        except httpx2.ReadTimeout as exc:
+            raise FetchError(f"Read timed out for {url}", read_timeout=True) from exc
         except (OSError, ValueError, httpx2.HTTPError, httpx2.InvalidURL) as exc:
             raise FetchError(f"Cannot fetch {url}") from exc
 

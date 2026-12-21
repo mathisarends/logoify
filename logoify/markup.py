@@ -1,6 +1,6 @@
 import json
 from dataclasses import dataclass
-from urllib.parse import urldefrag, urljoin, urlsplit
+from urllib.parse import parse_qsl, urldefrag, urlencode, urljoin, urlsplit
 
 from selectolax.lexbor import LexborHTMLParser
 
@@ -57,6 +57,23 @@ def manifest_links(resource: Resource) -> list[Link]:
         if url:
             links.append(Link(source, url))
     return links
+
+
+def original_links(assets: list[Link]) -> list[Link]:
+    originals = []
+    for link in assets:
+        url = urlsplit(link.url)
+        if not url.path.startswith("/cdn/shop/files/"):
+            continue
+        params = dict(parse_qsl(url.query, keep_blank_values=True))
+        if params.keys() - {"crop", "width", "height", "v"}:
+            continue
+        if not {"width", "height"}.intersection(params):
+            continue
+        version = urlencode({"v": params["v"]}) if "v" in params else ""
+        original = url._replace(query=version).geturl()
+        originals.append(Link(link.source, original))
+    return originals[:2]
 
 
 def _join(base: str, path: str | None) -> str:

@@ -50,11 +50,12 @@ fallback. Check traced contours and colors before publishing a large mark.
 
 ## External fallback and privacy
 
-When the site cannot provide a usable icon, Logoify may send the bare domain
-to Google's public S2 favicon service. This includes sites returning HTTP
-errors. The service can change or have stale icons. A hit is labeled
-`google-s2`. Logoify skips this step on DNS failures, blocked addresses and
-connection errors. It never uses a browser.
+If the domain fails DNS resolution, Logoify also tries the `www.` host once.
+When the site cannot provide a usable icon, Logoify may send the resolved
+hostname to Google's public S2 favicon service. This includes HTTP errors
+and read timeouts. The service can change or have stale icons. A hit is
+labeled `google-s2`. Logoify skips this step on unresolved names, blocked
+addresses and connection errors. It never uses a browser.
 
 Use `Logoify(allow_external=False)`, `find_logo(domain, allow_external=False)`
 or CLI `--no-external` to disable this service. Pass the configured client
@@ -96,10 +97,12 @@ thread. A cache implements async `get` and `put`.
 Logoify checks likely SVG links first and skips further downloads on a
 confirmed SVG. It then prefers a manifest icon, an Apple touch icon and a
 linked raster icon. Tile, mask and maskable-only entries are reserves.
-For gaps it checks standard icon paths, square image metadata, a size-specific
+For undersized Shopify thumbnails it tries up to two original files with
+the version preserved. It also checks standard icon paths, square image metadata, a size-specific
 Apple touch icon, `/favicon.svg` and an unlinked `/site.webmanifest`.
 Among equal-size ICO frames the highest color depth wins.
 
+Supported raster formats are PNG, ICO, WebP, JPEG, GIF and AVIF.
 The shorter decoded side determines raster eligibility. By default the target
 is 64 px. If no such icon is available, a 48–63 px original can fill the gap
 before contacting the external service. Set `min_size=64` for a strict floor.

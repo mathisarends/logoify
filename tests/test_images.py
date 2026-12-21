@@ -12,6 +12,15 @@ from logoify.images import inspect_image
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+@pytest.mark.parametrize("kind", [Format.JPEG, Format.GIF, Format.AVIF])
+def test_identify_icon_formats_by_content(kind):
+    buffer = BytesIO()
+    Image.new("RGB", (96, 96), "navy").save(buffer, format=kind.value.upper())
+    info = inspect_image(buffer.getvalue())
+    assert info.format == kind
+    assert info.width == 96
+
+
 def original(name: str) -> Logo:
     data = (FIXTURES / name).read_bytes()
     info = inspect_image(data)

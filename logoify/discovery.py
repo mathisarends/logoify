@@ -1,4 +1,5 @@
 import asyncio
+import socket
 from collections.abc import Iterable
 from typing import NamedTuple
 from urllib.parse import urljoin
@@ -6,7 +7,7 @@ from urllib.parse import urljoin
 from logoify.errors import LogoNotFound, SiteUnreachable
 from logoify.fetch import Fetcher, FetchError, Resource
 from logoify.images import Format, inspect_image
-from logoify.markup import Link, manifest_links, page_links
+from logoify.markup import Link, manifest_links, original_links, page_links
 from logoify.models import Logo, Source
 
 _PARALLEL_ICONS = 4
@@ -34,18 +35,12 @@ async def discover(
     domain: str, fetch: Fetcher, min_size: int | None, *, allow_external: bool
 ) -> Logo:
     search = _Search(fetch)
-    home = f"https://{domain}/"
     preferred = _PREFERRED_SIZE if min_size is None else min_size
     minimum = _RESERVE_SIZE if min_size is None else min_size
-    failure = None
-    try:
-        page = await fetch(home)
-    except (FetchError, OSError) as exc:
-        if not isinstance(exc, FetchError) or exc.status_code is None:
-            raise SiteUnreachable(domain) from exc
-        failure = exc
-        if exc.status_code in {403, 404}:
-            await search.collect(_standard(home))
+    host, page = await _homepage(domain, fetch)
+    if isinstance(page, FetchError):
+        if page.status_code in {403, 404}:
+            await search.collect(_standard(f"https://{host}/"))
     else:
         await search.website(page, preferred)
     best = search.best(preferred)
@@ -54,15 +49,35 @@ async def discover(
     reserve = search.largest(minimum)
     if reserve is not None:
         return reserve
-    if allow_external and _public_domain(domain):
-        url = f"https://www.google.com/s2/favicons?domain={domain}&sz=128"
+    if allow_external and _public_domain(host):
+        url = f"https://www.google.com/s2/favicons?domain={host}&sz=128"
         await search.collect([Link(Source.GOOGLE, url)])
         external = search.best(minimum)
         if external is not None:
             return external
-    if failure is not None and not search.candidates:
-        raise SiteUnreachable(domain) from failure
+    if isinstance(page, FetchError) and not search.candidates:
+        raise SiteUnreachable(domain) from page
     raise LogoNotFound(domain, tuple(search.candidates))
+
+
+async def _homepage(domain: str, fetch: Fetcher) -> tuple[str, Resource | FetchError]:
+    host = domain
+    while True:
+        try:
+            return host, await fetch(f"https://{host}/")
+        except FetchError as exc:
+            if exc.status_code is not None or exc.read_timeout:
+                return host, exc
+            if (
+                isinstance(exc.__cause__, socket.gaierror)
+                and not host.startswith("www.")
+                and _public_domain(host)
+            ):
+                host = f"www.{domain}"
+                continue
+            raise SiteUnreachable(domain) from exc
+        except OSError as exc:
+            raise SiteUnreachable(domain) from exc
 
 
 class _Search:
@@ -90,6 +105,11 @@ class _Search:
         await self.collect(assets)
         if self.best(preferred) is not None:
             return
+        originals = original_links(assets)
+        if originals:
+            await self.collect(originals)
+            if self.best(preferred) is not None:
+                return
         metadata = [link for link in links if link.source == Source.METADATA]
         await self.collect([*_standard(page.url), *metadata[:2]])
         if self.best(preferred) is not None:

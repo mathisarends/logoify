@@ -15,6 +15,9 @@ class Format(StrEnum):
     PNG = "png"
     ICO = "ico"
     WEBP = "webp"
+    JPEG = "jpeg"
+    GIF = "gif"
+    AVIF = "avif"
 
 
 @dataclass(frozen=True)
@@ -38,10 +41,9 @@ def inspect_image(data: bytes) -> Dimensions:
         _decode(probe)
         return Dimensions(Format.SVG, width, height)
     image = _decode(data)
-    kind = Format.ICO if data.startswith(b"\0\0\1\0") else Format.PNG
-    if data.startswith(b"RIFF"):
-        kind = Format.WEBP
-    return Dimensions(kind, image.width, image.height)
+    if image.format is None:
+        raise ValueError("Missing image format")
+    return Dimensions(Format(image.format.lower()), image.width, image.height)
 
 
 def render(data: bytes, *, size: int, output: Format) -> bytes:
@@ -70,10 +72,14 @@ def render(data: bytes, *, size: int, output: Format) -> bytes:
 
 def _decode(data: bytes) -> Image.Image:
     try:
-        with Image.open(BytesIO(data), formats=("PNG", "ICO", "WEBP")) as source:
+        formats = ("PNG", "ICO", "WEBP", "JPEG", "GIF", "AVIF")
+        with Image.open(BytesIO(data), formats=formats) as source:
             if isinstance(source, IcoImagePlugin.IcoImageFile):
-                return _ico_frame(source)
-            return _rgba(source)
+                decoded = _ico_frame(source)
+            else:
+                decoded = _rgba(source)
+            decoded.format = source.format
+            return decoded
     except Image.DecompressionBombError as exc:
         raise ValueError("Oversized icon") from exc
     except (IndexError, EOFError) as exc:

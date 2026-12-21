@@ -1,3 +1,4 @@
+import socket
 from pathlib import Path
 
 import pytest
@@ -138,3 +139,76 @@ async def test_rejected_network_target_stops_before_provider(tmp_path):
     with pytest.raises(SiteUnreachable):
         await Logoify(fetcher=blocked, cache_dir=tmp_path).find("example.org")
     assert calls == [HOME]
+
+
+async def test_dns_failure_can_recover_through_www(tmp_path):
+    async def fetch(url: str) -> Resource:
+        if url == HOME:
+            raise FetchError("No address") from socket.gaierror()
+        if url == "https://www.example.org/":
+            return Resource(url, b'<link rel="icon" href="/icon.svg">')
+        assert url == "https://www.example.org/icon.svg"
+        return Resource(url, (FIXTURES / "icon.svg").read_bytes())
+
+    client = Logoify(fetcher=fetch, cache_dir=tmp_path, allow_external=False)
+    logo = await client.find("example.org")
+    assert logo.url == "https://www.example.org/icon.svg"
+
+
+async def test_resolved_www_host_is_used_for_standard_icons_and_provider(tmp_path):
+    async def fetch(url: str) -> Resource:
+        if url == HOME:
+            raise FetchError("No address") from socket.gaierror()
+        if url.startswith("https://www.example.org/"):
+            raise FetchError("Forbidden", status_code=403)
+        assert url == PROVIDER.replace("domain=example.org", "domain=www.example.org")
+        return Resource(url, (FIXTURES / "128.png").read_bytes())
+
+    client = Logoify(fetcher=fetch, cache_dir=tmp_path)
+    logo = await client.find("example.org")
+    assert logo.source == Source.GOOGLE
+
+
+async def test_read_timeout_can_use_the_last_resort(tmp_path):
+    async def fetch(url: str) -> Resource:
+        if url == HOME:
+            raise FetchError("Slow site", read_timeout=True)
+        assert url == PROVIDER
+        return Resource(url, (FIXTURES / "128.png").read_bytes())
+
+    client = Logoify(fetcher=fetch, cache_dir=tmp_path)
+    logo = await client.find("example.org")
+    assert logo.source == Source.GOOGLE
+    with pytest.raises(SiteUnreachable):
+        await Logoify(fetcher=fetch, cache_dir=tmp_path, allow_external=False).find(
+            "example.org"
+        )
+
+
+async def test_shop_thumbnail_can_resolve_to_larger_original_with_version(tmp_path):
+    original = HOME + "cdn/shop/files/example.png?v=123"
+    small = original + "&width=32&crop=center&height=32"
+    pages = Pages(
+        {
+            HOME: f'<link rel="icon" href="{small}">'.encode(),
+            small: (FIXTURES / "32.png").read_bytes(),
+            original: (FIXTURES / "128.png").read_bytes(),
+        }
+    )
+    logo = await Logoify(fetcher=pages, cache_dir=tmp_path).find("example.org")
+    assert pages.calls == [HOME, small, original]
+    assert logo.size == 128
+
+
+async def test_signed_thumbnail_urls_are_never_rewritten(tmp_path):
+    small = HOME + "cdn/shop/files/example.png?width=32&signature=abc"
+    pages = Pages(
+        {
+            HOME: f'<link rel="icon" href="{small}">'.encode(),
+            small: (FIXTURES / "32.png").read_bytes(),
+        }
+    )
+    client = Logoify(fetcher=pages, cache_dir=tmp_path, allow_external=False)
+    with pytest.raises(LogoNotFound):
+        await client.find("example.org")
+    assert HOME + "cdn/shop/files/example.png" not in pages.calls
