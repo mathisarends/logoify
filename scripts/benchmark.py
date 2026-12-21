@@ -10,7 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from PIL import Image, ImageDraw
 
-from logoify import Format, Logo, Logoify, LogoNotFound, Result, SiteUnreachable
+from logoify import Format, Logo, Logoify, LogoNotFound, Result, SiteUnreachable, Source
 
 _REVIEW = {
     "fitogram.pro": "Casino branding on the current site",
@@ -129,7 +129,7 @@ async def _check(result: Result) -> _Check:
         asset = await _export(domain, result.logo)
     except (ValueError, OSError, RuntimeError) as exc:
         return _Check(domain, "render error", repr(exc))
-    if domain in _REVIEW:
+    if domain in _REVIEW and result.logo.source != Source.PORTAL:
         return _Check(domain, "review", _REVIEW[domain], asset)
     if result.logo.small:
         return _Check(domain, "small", f"{result.logo.size} px", asset)

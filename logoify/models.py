@@ -21,6 +21,10 @@ class Source(StrEnum):
     TILE = "tile"
     METADATA = "metadata"
     GOOGLE = "google-s2"
+    PORTAL = "portal"
+    PLAY = "google-play"
+    SYMBOL = "site-symbol"
+    VERIFIED = "verified-url"
 
 
 class Logo(BaseModel):

@@ -274,3 +274,109 @@ async def test_signed_thumbnail_urls_are_never_rewritten(tmp_path):
     with pytest.raises(LogoNotFound):
         await client.find("example.org", min_size=64)
     assert HOME + "cdn/shop/files/example.png" not in pages.calls
+
+
+async def test_guess_needs_a_matching_original(tmp_path):
+    pages = Pages(
+        {
+            HOME: b'<link rel="icon" href="/small.png">',
+            HOME + "small.png": (FIXTURES / "32.png").read_bytes(),
+            "https://app.example.org/": b'<link rel="icon" href="/other.svg">',
+            "https://app.example.org/other.svg": (FIXTURES / "icon.svg").read_bytes(),
+        }
+    )
+    logo = await Logoify(fetcher=pages, cache_dir=tmp_path).find("example.org")
+    assert logo.small
+    assert pages.calls.index(PROVIDER) < pages.calls.index("https://app.example.org/")
+
+
+async def test_matching_app_icon_recovers_small_favicon(tmp_path):
+    buffer = BytesIO()
+    with Image.open(FIXTURES / "32.png") as original:
+        original.resize((128, 128)).save(buffer, format="PNG")
+    pages = Pages(
+        {
+            HOME: b'<link rel="icon" href="/small.png">',
+            HOME + "small.png": (FIXTURES / "32.png").read_bytes(),
+            "https://app.example.org/": b'<link rel="icon" href="/large.png">',
+            "https://app.example.org/large.png": buffer.getvalue(),
+        }
+    )
+    logo = await Logoify(fetcher=pages, cache_dir=tmp_path).find("example.org")
+    assert logo.source == Source.PORTAL
+    assert logo.size == 128
+
+
+async def test_linked_store_follows_only_the_public_root(tmp_path):
+    pages = Pages(
+        {
+            HOME: b'<a href="https://store.example.org.unrelated.test/">bad</a><a href="https://store.example.org/items?ref=x">store</a>',
+            "https://store.example.org/": b'<link rel="manifest" href="/web.json">',
+            "https://store.example.org/web.json": b'{"icons":[{"src":"/large.png"}]}',
+            "https://store.example.org/large.png": (FIXTURES / "180.png").read_bytes(),
+        }
+    )
+    client = Logoify(fetcher=pages, cache_dir=tmp_path, allow_external=False)
+    logo = await client.find("example.org")
+    assert logo.source == Source.PORTAL
+    assert logo.size == 180
+    assert PROVIDER not in pages.calls
+    assert "https://store.example.org.unrelated.test/" not in pages.calls
+
+
+async def test_redirect_to_parent_brand_prefers_linked_product_portal(tmp_path):
+    async def website(url: str) -> Resource:
+        if url == HOME:
+            return Resource(
+                "https://parent.test/example",
+                b'<link rel="icon" href="/parent.svg"><a href="https://admin.example.org/login">Login</a>',
+            )
+        if url == "https://admin.example.org/":
+            return Resource(url, b'<link rel="apple-touch-icon" href="/apple.png">')
+        assert url == "https://admin.example.org/apple.png"
+        return Resource(url, (FIXTURES / "180.png").read_bytes())
+
+    client = Logoify(fetcher=website, cache_dir=tmp_path)
+    logo = await client.find("example.org")
+    assert logo.source == Source.PORTAL
+
+
+async def test_official_play_link_is_canonicalized_and_opt_out_blocks_it(tmp_path):
+    store = "https://play.google.com/store/apps/details?id=com.example.app"
+    cdn = "https://play-lh.googleusercontent.com/mark"
+    pages = Pages(
+        {
+            HOME: f'<a href="{store}&track=ignored">App</a>'.encode(),
+            store: f'<meta property="og:image" content="{cdn}">'.encode(),
+            cdn: (FIXTURES / "512.png").read_bytes(),
+        }
+    )
+    private = Logoify(fetcher=pages, cache_dir=tmp_path, allow_external=False)
+    with pytest.raises(LogoNotFound):
+        await private.find("example.org")
+    assert store not in pages.calls
+    logo = await Logoify(fetcher=pages, cache_dir=tmp_path).find("example.org")
+    assert pages.calls.index(PROVIDER) < pages.calls.index(store)
+    assert logo.source == Source.PLAY
+    assert logo.size == 512
+
+
+async def test_app_from_different_publisher_is_ignored(tmp_path):
+    store = "https://play.google.com/store/apps/details?id=com.notexample.app"
+    pages = Pages({HOME: f'<a href="{store}">App</a>'.encode()})
+    with pytest.raises(LogoNotFound):
+        await Logoify(fetcher=pages, cache_dir=tmp_path).find("example.org")
+    assert store not in pages.calls
+
+
+async def test_square_site_mark_after_icon_sources_fail(tmp_path):
+    pages = Pages(
+        {
+            HOME: b'<img class="sidebar-logo" alt="Logo" src="/square.png">',
+            HOME + "square.png": (FIXTURES / "128.png").read_bytes(),
+        }
+    )
+    client = Logoify(fetcher=pages, cache_dir=tmp_path)
+    result = await client.find("example.org")
+    assert result.source == Source.SYMBOL
+    assert pages.calls.index(PROVIDER) < pages.calls.index(result.url)

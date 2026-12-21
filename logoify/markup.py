@@ -1,4 +1,5 @@
 import json
+import re
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, urldefrag, urlencode, urljoin, urlsplit
 
@@ -74,6 +75,67 @@ def original_links(assets: list[Link]) -> list[Link]:
         original = url._replace(query=version).geturl()
         originals.append(Link(link.source, original))
     return originals[:2]
+
+
+def related_site(page: Resource, domain: str) -> str | None:
+    root = domain.removeprefix("www.")
+    matches = {
+        f"{prefix}.{root}"
+        for prefix in ("app", "admin", "controlcenter", "store", "portal")
+    }
+    tree = LexborHTMLParser(page.data)
+    for node in tree.css("a[href]")[:500]:
+        url = _join(page.url, node.attributes.get("href"))
+        parsed = urlsplit(url)
+        if parsed.scheme == "https" and parsed.netloc in matches:
+            return f"https://{parsed.netloc}/"
+    return None
+
+
+def alternative_links(page: Resource, domain: str) -> list[Link]:
+    tree = LexborHTMLParser(page.data)
+    links: list[Link] = []
+    for node in tree.css("img[src]")[:150]:
+        attrs = node.attributes
+        classes = (attrs.get("class") or "").lower().split()
+        if "sidebar-logo" not in classes and "site-logo" not in classes:
+            continue
+        url = _join(page.url, attrs.get("src"))
+        if url:
+            links.append(Link(Source.SYMBOL, url))
+            break
+    brand = domain.removeprefix("www.").split(".")[0]
+    for node in tree.css("a[href]")[:500]:
+        url = _join(page.url, node.attributes.get("href"))
+        app = _play_store(url, brand)
+        if app:
+            links.append(Link(Source.PLAY, app))
+            break
+    return links
+
+
+def play_icon(page: Resource) -> str | None:
+    if urlsplit(page.url).netloc != "play.google.com":
+        return None
+    tree = LexborHTMLParser(page.data)
+    node = tree.css_first('meta[property="og:image"]')
+    if node is None:
+        return None
+    url = _join(page.url, node.attributes.get("content"))
+    if url.startswith("https://play-lh.googleusercontent.com/"):
+        return url
+    return None
+
+
+def _play_store(url: str, brand: str) -> str | None:
+    if not url.startswith("https://play.google.com/store/apps/details?"):
+        return None
+    package = dict(parse_qsl(urlsplit(url).query)).get("id", "")
+    if not re.fullmatch(r"[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+", package):
+        return None
+    if len(brand) < 3 or brand not in package.lower().split("."):
+        return None
+    return f"https://play.google.com/store/apps/details?id={package}"
 
 
 def _join(base: str, path: str | None) -> str:

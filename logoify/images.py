@@ -4,7 +4,7 @@ from enum import StrEnum
 from io import BytesIO
 from typing import Protocol
 
-from PIL import IcoImagePlugin, Image, ImageOps
+from PIL import IcoImagePlugin, Image, ImageChops, ImageOps, ImageStat
 
 from logoify.svg import inspect_svg, render_svg
 from logoify.vector import trace
@@ -44,6 +44,17 @@ def inspect_image(data: bytes) -> Dimensions:
     if image.format is None:
         raise ValueError("Missing image format")
     return Dimensions(Format(image.format.lower()), image.width, image.height)
+
+
+def matches_icon(reference: bytes, candidate: bytes) -> bool:
+    try:
+        original = _decode(render(reference, size=32, output=Format.PNG))
+        other = _decode(render(candidate, size=32, output=Format.PNG))
+    except (OSError, ValueError, RuntimeError):
+        return False
+    delta = ImageChops.difference(original.convert("RGBa"), other.convert("RGBa"))
+    stats = ImageStat.Stat(delta)
+    return max(stats.mean) <= 10 and max(stats.rms) <= 32
 
 
 def render(data: bytes, *, size: int, output: Format) -> bytes:

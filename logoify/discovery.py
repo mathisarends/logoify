@@ -2,12 +2,20 @@ import asyncio
 import socket
 from collections.abc import Iterable
 from typing import NamedTuple
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from logoify.errors import LogoNotFound, SiteUnreachable
 from logoify.fetch import Fetcher, FetchError, Resource
-from logoify.images import Format, inspect_image
-from logoify.markup import Link, manifest_links, original_links, page_links
+from logoify.images import Format, inspect_image, matches_icon
+from logoify.markup import (
+    Link,
+    alternative_links,
+    manifest_links,
+    original_links,
+    page_links,
+    play_icon,
+    related_site,
+)
 from logoify.models import SMALL_LIMIT, Logo, Source
 
 _PARALLEL_ICONS = 4
@@ -36,30 +44,26 @@ async def discover(
     domain: str, fetch: Fetcher, min_size: int | None, *, allow_external: bool
 ) -> Logo:
     search = _Search(fetch)
-    preferred = _PREFERRED_SIZE if min_size is None else min_size
     minimum = SMALL_LIMIT if min_size is None else min_size
     host, page = await _homepage(domain, fetch)
-    if isinstance(page, FetchError):
-        if page.status_code in {403, 404}:
-            await search.collect(_standard(f"https://{host}/"))
-    else:
-        await search.website(page, preferred)
-    best = search.best(preferred)
+    best = await search.primary(host, page, min_size)
     if best is not None:
         return best
-    reserve = search.largest(minimum)
-    if reserve is not None:
-        return reserve
     if allow_external and _public_domain(host):
         external = await search.external(
             host, minimum, failed=isinstance(page, FetchError)
         )
         if external is not None:
             return external
-    if min_size is None:
-        small = search.best(_MINIMUM_SIZE)
-        if small is not None:
-            return small
+    if isinstance(page, Resource):
+        alternate = await search.alternatives(
+            page, domain, minimum, allow_external=allow_external
+        )
+        if alternate is not None:
+            return alternate
+    small = search.best(_MINIMUM_SIZE) if min_size is None else None
+    if small is not None:
+        return small
     if isinstance(page, FetchError) and not search.candidates:
         raise SiteUnreachable(domain) from page
     raise LogoNotFound(domain, tuple(search.candidates))
@@ -91,7 +95,22 @@ class _Search:
         self._visited: set[str] = set()
         self.candidates: list[Logo] = []
 
-    async def website(self, page: Resource, preferred: int) -> None:
+    async def primary(
+        self, host: str, page: Resource | FetchError, min_size: int | None
+    ) -> Logo | None:
+        preferred = _PREFERRED_SIZE if min_size is None else min_size
+        minimum = SMALL_LIMIT if min_size is None else min_size
+        if isinstance(page, Resource):
+            product = await self.product(page, host, minimum)
+            if product is not None:
+                return product
+            await self._website(page, preferred)
+        elif page.status_code in {403, 404}:
+            await self.collect(_standard(f"https://{host}/"))
+        selected = self.best(preferred)
+        return selected if selected is not None else self._largest(minimum)
+
+    async def _website(self, page: Resource, preferred: int) -> None:
         links = await asyncio.to_thread(page_links, page)
         await self.collect(
             link for link in links if link.source == Source.ICON and link.svg_hint
@@ -133,6 +152,83 @@ class _Search:
             extra.extend(entries)
         await self.collect(extra)
 
+    async def product(self, page: Resource, domain: str, minimum: int) -> Logo | None:
+        url = urlsplit(page.url)
+        root = domain.removeprefix("www.")
+        if (
+            url.hostname in {root, f"www.{root}"}
+            or url.path.strip("/") != root.split(".")[0]
+        ):
+            return None
+        site = await asyncio.to_thread(related_site, page, domain)
+        if site is None:
+            return None
+        return await self.portal(site, minimum)
+
+    async def alternatives(
+        self, page: Resource, domain: str, minimum: int, *, allow_external: bool
+    ) -> Logo | None:
+        site = await asyncio.to_thread(related_site, page, domain)
+        if site is not None:
+            portal = await self.portal(site, minimum)
+            if portal is not None:
+                return portal
+        links = await asyncio.to_thread(alternative_links, page, domain)
+        for link in links:
+            if link.source == Source.PLAY and not allow_external:
+                continue
+            icon = await _candidate(link, self._fetch)
+            if icon is not None and (icon.format == Format.SVG or icon.size >= minimum):
+                return icon
+        reference = self.best(_MINIMUM_SIZE)
+        if (
+            site is None
+            and reference is not None
+            and reference.small
+            and allow_external
+        ):
+            return await self._matching_app(domain, reference, minimum)
+        return None
+
+    async def _matching_app(
+        self, domain: str, reference: Logo, minimum: int
+    ) -> Logo | None:
+        root = domain.removeprefix("www.")
+        if (
+            root.count(".") != 1
+            or not _public_domain(root)
+            or reference.source == Source.GOOGLE
+        ):
+            return None
+        icon = await self.portal(f"https://app.{root}/", minimum)
+        if icon is None:
+            return None
+        matches = await asyncio.to_thread(matches_icon, reference.data, icon.data)
+        return icon if matches else None
+
+    async def portal(self, site: str, minimum: int) -> Logo | None:
+        if site in self._visited:
+            return None
+        self._visited.add(site)
+        try:
+            page = await self._fetch(site)
+        except (FetchError, OSError):
+            return None
+        if urlsplit(page.url).hostname != urlsplit(site).hostname:
+            return None
+        search = _Search(self._fetch)
+        links = await asyncio.to_thread(page_links, page)
+        icons = [link for link in links if link.source in {Source.APPLE, Source.ICON}]
+        manifest = next(
+            (link.url for link in links if link.source == Source.MANIFEST), None
+        )
+        if manifest:
+            entries = await search._manifest(manifest)
+            icons.extend(entries)
+        await search.collect(icons[:6])
+        best = search.best(minimum)
+        return best.model_copy(update={"source": Source.PORTAL}) if best else None
+
     async def external(self, host: str, minimum: int, *, failed: bool) -> Logo | None:
         names = [host]
         if failed and host.count(".") == 1 and not host.startswith("www."):
@@ -165,7 +261,7 @@ class _Search:
         )
         return min(valid, key=_rank, default=None)
 
-    def largest(self, minimum: int) -> Logo | None:
+    def _largest(self, minimum: int) -> Logo | None:
         valid = (icon for icon in self.candidates if icon.size >= minimum)
         return max(valid, key=lambda icon: icon.size, default=None)
 
@@ -220,10 +316,18 @@ def _rank(icon: Logo) -> _Rank:
 async def _candidate(link: Link, fetch: Fetcher) -> Logo | None:
     try:
         resource = await fetch(link.url)
+        if link.source == Source.PLAY:
+            url = await asyncio.to_thread(play_icon, resource)
+            if url is None:
+                return None
+            resource = await fetch(url)
         info = await asyncio.to_thread(inspect_image, resource.data)
     except (FetchError, OSError, ValueError, RuntimeError, OverflowError, SyntaxError):
         return None
-    if link.source == Source.METADATA and info.width != info.height:
+    if (
+        link.source in {Source.METADATA, Source.PLAY, Source.SYMBOL}
+        and info.width != info.height
+    ):
         return None
     return Logo(
         data=resource.data,
