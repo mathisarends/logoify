@@ -1,0 +1,111 @@
+import asyncio
+from collections.abc import AsyncIterator, Iterable
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+from types import TracebackType
+from typing import Self
+
+from logoify.cache import Cache, FileCache
+from logoify.discovery import discover
+from logoify.fetch import Fetcher, HttpFetcher
+from logoify.images import Upscaler, render
+from logoify.models import Logo
+
+
+@dataclass(frozen=True)
+class Result:
+    domain: str
+    logo: Logo | None = None
+    error: Exception | None = None
+
+
+async def find_logo(domain: str, *, min_size: int = 64) -> Logo:
+    async with Logoify() as client:
+        return await client.find(domain, min_size=min_size)
+
+
+class Logoify:
+    def __init__(
+        self,
+        *,
+        cache_dir: str | Path | None = None,
+        cache_ttl: timedelta = timedelta(days=90),
+        fetcher: Fetcher | None = None,
+        cache: Cache | None = None,
+        upscaler: Upscaler = render,
+    ):
+        directory = (
+            Path.home() / ".cache" / "logoify" if cache_dir is None else Path(cache_dir)
+        )
+        self._cache = FileCache(directory, ttl=cache_ttl) if cache is None else cache
+        self._fetch = HttpFetcher() if fetcher is None else fetcher
+        self._upscaler = upscaler
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        pass
+
+    async def find_many(
+        self, domains: Iterable[str], *, concurrency: int = 10, min_size: int = 64
+    ) -> AsyncIterator[Result]:
+        if concurrency < 1:
+            raise ValueError("concurrency must be positive")
+        source = iter(domains)
+        pending: dict[asyncio.Task[Logo], str] = {}
+        try:
+            while True:
+                while len(pending) < concurrency:
+                    domain = next(source, None)
+                    if domain is None:
+                        break
+                    task = asyncio.create_task(self.find(domain, min_size=min_size))
+                    pending[task] = domain
+                if not pending:
+                    return
+                done, _ = await asyncio.wait(
+                    pending, return_when=asyncio.FIRST_COMPLETED
+                )
+                for task in done:
+                    domain = pending.pop(task)
+                    error = task.exception()
+                    if error is not None and not isinstance(error, Exception):
+                        raise error
+                    yield Result(
+                        domain,
+                        logo=task.result() if error is None else None,
+                        error=error,
+                    )
+        finally:
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+
+    async def find(self, domain: str, *, min_size: int = 64) -> Logo:
+        domain = _normalize(domain)
+        if min_size < 1:
+            raise ValueError("min_size must be positive")
+        key = f"v1:{domain}:{min_size}"
+        logo = await self._cache.get(key)
+        if logo is None:
+            logo = await discover(domain, self._fetch, min_size)
+            await self._cache.put(key, logo)
+        return logo.with_upscaler(self._upscaler)
+
+
+def _normalize(domain: str) -> str:
+    name = domain.strip().rstrip(".").encode("idna").decode("ascii").lower()
+    if (
+        not name
+        or len(name) > 253
+        or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789-." for c in name)
+    ):
+        raise ValueError("Expected a domain without scheme, credentials, port or path")
+    return name

@@ -1,0 +1,92 @@
+from base64 import b64encode
+from dataclasses import dataclass
+from enum import StrEnum
+from io import BytesIO
+from typing import Protocol
+
+from PIL import Image, ImageOps
+
+from logoify.svg import inspect_svg, render_svg
+from logoify.vector import trace
+
+
+class Format(StrEnum):
+    SVG = "svg"
+    PNG = "png"
+    ICO = "ico"
+
+
+@dataclass(frozen=True)
+class Dimensions:
+    format: Format
+    width: int
+    height: int
+
+
+class Upscaler(Protocol):
+    """Render a validated original in a worker thread."""
+
+    def __call__(self, data: bytes, *, size: int, output: Format) -> bytes:
+        """Return PNG or SVG bytes, respecting the source resolution."""
+
+
+def inspect_image(data: bytes) -> Dimensions:
+    if data.lstrip().startswith((b"<", b"\xef\xbb\xbf")):
+        width, height = inspect_svg(data)
+        probe = render_svg(data, 64)
+        _decode(probe)
+        return Dimensions(Format.SVG, width, height)
+    image = _decode(data)
+    kind = Format.ICO if data.startswith(b"\0\0\1\0") else Format.PNG
+    return Dimensions(kind, image.width, image.height)
+
+
+def render(data: bytes, *, size: int, output: Format) -> bytes:
+    if not 1 <= size <= 4096:
+        raise ValueError("Expected size between 1 and 4096")
+    if data.lstrip().startswith((b"<", b"\xef\xbb\xbf")):
+        inspect_svg(data)
+        if output == Format.SVG:
+            return data
+        return _png(_decode(render_svg(data, size)), size)
+    image = _decode(data)
+    pixels = min(image.size)
+    if pixels >= 128 and (size > max(image.size) or output == Format.SVG):
+        svg = trace(image)
+        if svg is not None:
+            if output == Format.SVG:
+                return svg
+            return render_svg(svg, size)
+    if pixels < 128:
+        size = min(size, pixels * 2)
+    png = _png(image, size)
+    if output == Format.SVG:
+        return _embedded(png, size)
+    return png
+
+
+def _decode(data: bytes) -> Image.Image:
+    with Image.open(BytesIO(data), formats=("PNG", "ICO")) as image:
+        if max(image.size) > 4096:
+            raise ValueError("Icon dimensions too large")
+        rgba = image.convert("RGBA")
+        if not rgba.getbbox():
+            raise ValueError("Empty icon")
+        return rgba
+
+
+def _png(image: Image.Image, size: int) -> bytes:
+    canvas = ImageOps.pad(image, (size, size), method=Image.Resampling.LANCZOS)
+    buffer = BytesIO()
+    canvas.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _embedded(data: bytes, size: int) -> bytes:
+    encoded = b64encode(data).decode("ascii")
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" '
+        f'xmlns:xlink="http://www.w3.org/1999/xlink">'
+        f'<image width="{size}" height="{size}" '
+        f'xlink:href="data:image/png;base64,{encoded}"/></svg>'
+    ).encode()

@@ -1,0 +1,72 @@
+from importlib.util import find_spec
+from io import BytesIO
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from logoify import Format, Logo, Source
+from logoify.images import inspect_image
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def original(name: str) -> Logo:
+    data = (FIXTURES / name).read_bytes()
+    info = inspect_image(data)
+    return Logo(
+        data=data,
+        format=info.format,
+        width=info.width,
+        height=info.height,
+        source=Source.ICON,
+        url="https://example.org/" + name,
+    )
+
+
+async def test_svg_renders_at_requested_size_and_keeps_source(tmp_path):
+    logo = original("icon.svg")
+    assert logo.size == 16
+    assert logo.format == Format.SVG
+    assert await logo.to_svg() == logo.data
+    path = await logo.save(tmp_path / "report.png", size=384)
+    with Image.open(path) as image:
+        assert image.size == (384, 384)
+        assert image.getpixel((192, 192)) == (32, 69, 250, 255)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("64.png", 128), ("96.png", 192), ("128.png", 512), ("favicon.ico", 512)],
+)
+async def test_raster_scaling_limit(name, expected):
+    png = await original(name).to_png(512)
+    with Image.open(BytesIO(png)) as image:
+        assert image.size == (expected, expected)
+
+
+@pytest.mark.skipif(find_spec("vtracer") is None, reason="requires vector extra")
+async def test_flat_artwork_becomes_paths():
+    svg = await original("128.png").to_svg()
+    assert b"<path" in svg
+    assert b"<image" not in svg
+
+
+async def test_small_raster_stays_embedded_in_svg():
+    assert b"data:image/png;base64," in await original("64.png").to_svg()
+
+
+@pytest.mark.parametrize(
+    "element",
+    [
+        "<script/>",
+        '<image href="file:///secret"/>',
+        '<path onload="alert()"/>',
+        '<use href="https://other.example/x"/>',
+    ],
+)
+def test_rejects_active_svg(element):
+    with pytest.raises(ValueError):
+        inspect_image(
+            f'<svg xmlns="http://www.w3.org/2000/svg">{element}</svg>'.encode()
+        )
