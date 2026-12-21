@@ -1,0 +1,133 @@
+{
+  "bmw.com": {
+    "category": "verified",
+    "description": "BMW Germany favicon from Google S2 for the site's regional redirect",
+    "reference": "https://www.bmw.de/de/home.html",
+    "sha256": "56cacdfb80cdc599ef40459bc2b24cd74800d99a47d1c58f21d69733a0693fd9",
+    "url": "https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=http://bmw.de&size=128"
+  },
+  "cocuun.com": {
+    "category": "historical",
+    "description": "Cocuun website icon from February 2022",
+    "reference": "https://web.archive.org/web/20220401030753/https://www.cocuun.net/",
+    "sha256": "726aedc811e39639f59a21060255432e586b52eccab47187d0cbc49e667c79fc",
+    "url": "https://web.archive.org/web/20220203073027id_/https://www.cocuun.net/assets/images/icons/cropped-Cocuun_Logo_Signet_512-192x192.png"
+  },
+  "codecentric.de": {
+    "category": "verified",
+    "description": "codecentric AG organization avatar",
+    "reference": "https://github.com/codecentric",
+    "sha256": "dc6c2d58f909d3979c57da512dc7d22c7a4201082c6f81a2b33f5c5278ed4a50",
+    "url": "https://avatars.githubusercontent.com/u/1009716?s=512&v=4"
+  },
+  "cosee.biz": {
+    "category": "verified",
+    "description": "cosee organization avatar",
+    "reference": "https://github.com/cosee",
+    "sha256": "b8a74280d288006f27dab4a32bafdf9a2dbc3075ae301a9d7078883220575e0e",
+    "url": "https://avatars.githubusercontent.com/u/15344658?s=512&v=4"
+  },
+  "festo.com": {
+    "category": "verified",
+    "description": "Festo Virtual Assistant app icon",
+    "reference": "https://play.google.com/store/apps/details?id=com.festo.virtualassistant",
+    "sha256": "9e39d2aefb7e1bff9491ab9075d8ace3fdbde84e3d8b58754e827259844fe78b",
+    "url": "https://play-lh.googleusercontent.com/yTQ1hpU710GGS2cThJ_CBB9AGkJtN87cGVgGvyY1peYS5x0sk0s5phiVxeleNXjhhakIYCdZWe34P38yGjZP=s0-br30"
+  },
+  "fitogram.pro": {
+    "category": "historical",
+    "description": "FitogramPro touch icon linked in January 2024",
+    "reference": "https://web.archive.org/web/20240118194203/https://www.fitogram.pro/",
+    "sha256": "35803f71e9a956abaaf158a1ad9f68bdba9b646a458744e2541042d29cbe855c",
+    "url": "https://assets-global.website-files.com/608160352f83b57a022ab9c1/60e44824a75def3cfd90f9c2_Untitled%20design%20(33).png"
+  },
+  "koawach.de": {
+    "category": "verified",
+    "description": "Isolated animal symbol from the official site artwork",
+    "outline": [
+      0,
+      0,
+      270,
+      0,
+      270,
+      169,
+      186,
+      169,
+      186,
+      304,
+      0,
+      304
+    ],
+    "reference": "https://www.koawach.de/",
+    "sha256": "5c4f2c730d8474b2b2848a563dd38abb858b639d30da60910aac79274cb3ea45",
+    "url": "https://www.koawach.de/cdn/shop/files/koawach-logo_cac2671c-c30e-4292-9529-2087b147acc1.png?v=1662382655&width=1024"
+  },
+  "mayflower.de": {
+    "category": "verified",
+    "description": "Isolated sail from the official site artwork",
+    "outline": [
+      128,
+      0,
+      296,
+      0,
+      296,
+      166,
+      128,
+      166
+    ],
+    "reference": "https://mayflower.de/",
+    "sha256": "8c5d6ee2d3ee3449cb8d52b1d182eaee5e82e7ca8e9e288b895074df63e07737",
+    "url": "https://mayflower.de/wp-content/uploads/2021/09/cropped-mayflower-logo.png"
+  },
+  "mercadolibre.com.br": {
+    "category": "verified",
+    "description": "Larger favicon from Google S2",
+    "reference": "https://www.google.com/s2/favicons?domain=mercadolibre.com.br&sz=256",
+    "sha256": "d241bc55fdf96eac8b0f5ebd01a1f3cde936712928e248b96968769d20bf99a3",
+    "url": "https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=http://mercadolibre.com.br&size=256"
+  },
+  "miele.de": {
+    "category": "verified",
+    "description": "Miele app icon",
+    "reference": "https://play.google.com/store/apps/details?id=de.miele.infocontrol",
+    "sha256": "967aa6fc329d8c92868cec1de7a30a3193bddc9cfa0677f03b8ad22167586c2e",
+    "url": "https://play-lh.googleusercontent.com/yExPV3mnbewVogigY5yWALX03fAipBoAxHEsKxh0bgBXvIBxzj515FAt_eZZT3krhpZrxBU_xk_ykciaxxgYdQ=s0-br30"
+  },
+  "schwalbe.com": {
+    "category": "verified",
+    "description": "Schwalbe mobile site symbol on light backgrounds",
+    "reference": "https://www.schwalbe.com/",
+    "sha256": "b299d6b1a8754b9e0293fa607acc72a07a49f3708a6b3e084a43a4d265c1fd30",
+    "url": "https://s3-fsn.scale.sc/schwalbe.public/prod-sde/media/4a/b0/af/1718875360/schwalbe-logo-mobile.svg?ts=1718875361"
+  },
+  "stihl.de": {
+    "category": "verified",
+    "description": "MY STIHL app icon",
+    "reference": "https://play.google.com/store/apps/details?id=com.stihl.app",
+    "sha256": "a6b82836cc2d2ec9c8d9a7345dfe6af83a78dd79f7504471d7b7f657d7da7016",
+    "url": "https://play-lh.googleusercontent.com/78iLLR7iy5sONrXEvew-irJHAEEW46mVJ_2zFwVqvF2Xb-4nXclmMimslcB4DoNQHhuJR2tVg_Gt-0aeYG5r5l0=s0-br30"
+  },
+  "tarent.de": {
+    "category": "historical",
+    "description": "tarent website icon from January 2023",
+    "reference": "https://web.archive.org/web/20221205233135/https://www.tarent.de/",
+    "sha256": "8c06705c5b11fab96ce358d92655eb4374af1429512d4fe5f3112cf741bf28b4",
+    "url": "https://web.archive.org/web/20230124220902id_/https://www.tarent.de/wp-content/uploads/cropped-tarent-2_thumb-192x192.png"
+  },
+  "uvicorn.org": {
+    "category": "verified",
+    "description": "Official documentation moved to uvicorn.dev",
+    "reference": "https://uvicorn.dev/",
+    "sha256": "de9027fc59d3887d51f845186ee49f64f4d7ad34266617ee24dee6e0f140958d",
+    "url": "https://uvicorn.dev/uvicorn.png"
+  },
+  "wildling.shoes": {
+    "category": "verified",
+    "description": "Isolated fox from the official SVG",
+    "path_tail": 3,
+    "reference": "https://www.wildling.shoes/",
+    "sha256": "c5a20d0b81687af4197de008f5281fb4f4f13435bdadb469d3d641ca794873d0",
+    "url": "https://www.wildling.shoes/cdn/shop/files/Wildling-Logo-Complete_black.svg?v=1788157462&width=400",
+    "view_box": "124.8 0 42 36.3"
+  }
+}

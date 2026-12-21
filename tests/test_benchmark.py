@@ -53,6 +53,16 @@ async def test_live_check_packaging_survives_site_failures_offline(tmp_path):
     with ZipFile(tmp_path / "small-icons.zip") as archive:
         assert archive.namelist() == ["small.test.png", "sources.json"]
         assert json.loads(archive.read("sources.json")) == [rows[1]]
+    with ZipFile(tmp_path / "all-icons.zip") as archive:
+        assert archive.namelist() == [
+            "small/small.test.png",
+            "ok/good.test.svg",
+            "sources.json",
+        ]
+        assert (
+            json.loads(archive.read("sources.json"))[0]["file"]
+            == "small/small.test.png"
+        )
 
 
 @pytest.mark.parametrize(
@@ -74,3 +84,19 @@ def test_new_hits_do_not_hide_lost_domains():
     before = [{"domain": "a.test", "status": "ok", "output": "PNG"}]
     after = [{"domain": "b.test", "status": "ok", "output": "PNG"}]
     assert regressions(before, after) == ["a.test"]
+
+
+async def test_failed_supplement_never_approves_a_flagged_icon(tmp_path):
+    async def website(url: str) -> Resource:
+        if url == "https://fitogram.pro/":
+            return Resource(url, b'<link rel="icon" href="/icon.svg">')
+        return Resource(url, (FIXTURES / "icon.svg").read_bytes())
+
+    client = Logoify(fetcher=website, cache_dir=tmp_path / "cache")
+    rows = await run_sample(
+        client, tmp_path, {"test": ["fitogram.pro"]}, supplements=client
+    )
+    assert rows[0]["status"] == "review"
+    assert "file" not in rows[0]
+    with ZipFile(tmp_path / "all-icons.zip") as archive:
+        assert archive.namelist() == ["sources.json"]

@@ -2,6 +2,7 @@ import asyncio
 import socket
 import zlib
 from dataclasses import dataclass
+from datetime import timedelta
 from ipaddress import ip_address
 from typing import Protocol
 from urllib.parse import urljoin
@@ -10,7 +11,7 @@ import httpx2
 
 _MAX_BYTES = 4 * 1024 * 1024
 _MAX_REDIRECTS = 5
-_TIMEOUT_SECONDS = 10
+_DEFAULT_TIMEOUT = timedelta(seconds=10)
 
 
 class FetchError(Exception):
@@ -40,12 +41,20 @@ class Fetcher(Protocol):
 
 
 class HttpFetcher:
-    def __init__(self, *, transport: httpx2.AsyncBaseTransport | None = None):
+    def __init__(
+        self,
+        *,
+        transport: httpx2.AsyncBaseTransport | None = None,
+        timeout: timedelta = _DEFAULT_TIMEOUT,
+    ):
+        if not timedelta(0) < timeout <= timedelta(minutes=1):
+            raise ValueError("Timeout must be positive and at most one minute")
         self._transport = transport
+        self._timeout = timeout
 
     async def __call__(self, url: str) -> Resource:
         try:
-            async with asyncio.timeout(_TIMEOUT_SECONDS):
+            async with asyncio.timeout(self._timeout.total_seconds()):
                 return await self._download(url)
         except httpx2.HTTPStatusError as exc:
             status = exc.response.status_code
@@ -57,8 +66,12 @@ class HttpFetcher:
 
     async def _download(self, url: str) -> Resource:
         limits = httpx2.Limits(max_keepalive_connections=0)
+        read_timeout = self._timeout.total_seconds() / 2
         async with httpx2.AsyncClient(
-            trust_env=False, limits=limits, transport=self._transport
+            trust_env=False,
+            limits=limits,
+            transport=self._transport,
+            timeout=httpx2.Timeout(5, read=read_timeout),
         ) as client:
             for _ in range(_MAX_REDIRECTS + 1):
                 target = httpx2.URL(url)

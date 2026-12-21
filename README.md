@@ -36,7 +36,9 @@ uv run --extra vector logoify adidas.com report/adidas.svg
 ```
 
 The CLI writes one JSON object with the absolute `path`, actual pixel `size`,
-`source` and final asset `url`. Lookup failures produce JSON on stderr and exit 1.
+`source`, final asset `url` and a `small` flag. Lookup failures produce JSON
+on stderr and exit 1. Treat `small: true` as a low-resolution reserve even
+when the source can be traced. It needs a visual check before publication.
 A 96 px original yields a 192 px PNG even when the requested size is 512.
 
 For a title slide, use `await save_logo("adidas.com", "report/adidas.svg")`.
@@ -60,7 +62,8 @@ Logoify skips this step on unresolved names, blocked
 addresses and connection errors. It never uses a browser.
 
 Use `Logoify(allow_external=False)`, `find_logo(domain, allow_external=False)`
-or CLI `--no-external` to disable this service. Pass the configured client
+or CLI `--no-external` to disable S2, Play Store and unlinked app probes.
+Pass the configured client
 to `save_logo(..., client=client)` to do the same in an agent. The site may
 still reference its own CDN or redirect to another host.
 
@@ -107,10 +110,21 @@ icons to avoid compression artifacts. A linked JPEG icon competes with
 the standard favicon on decoded size.
 Among equal-size ICO frames the highest color depth wins.
 
+On a redirect to a product page named after the requested domain, a linked
+portal on that original domain takes priority over the parent company's icon.
+For remaining gaps after favicon lookup, Logoify tries one linked portal or
+store on the requested domain, a square site mark and a linked Google Play
+listing whose package contains the brand. Only the package ID is forwarded.
+If there is no linked portal, a small website icon can also be compared with
+the icon at `app.<domain>`. This last guess requires a close visual match.
+Portal discovery is limited to one level.
+
 Supported raster formats are PNG, ICO, WebP, JPEG, GIF and AVIF.
 The shorter decoded side determines raster eligibility. By default the target
 is 64 px. If no such icon is available, a 48–63 px original can fill the gap
-before contacting the external service. Set `min_size=64` for a strict floor.
+before contacting the external service. If better sources fail, a 16–47 px
+original is returned with `logo.small` set to true. Use `min_size=48` to
+exclude these reserves or `min_size=64` for a higher floor.
 Any explicit minimum applies to all raster sources. SVGs scale freely.
 The frozen Pydantic `Logo` contains `data`, `format`, `width`, `height`,
 `source` and `url`. Its `size` property is the shorter side.
@@ -120,7 +134,7 @@ The frozen Pydantic `Logo` contains `data`, `format`, `width`, `height`,
 - Install the `vector` extra for tracing. PNG enlargement attempts tracing
   for flat originals from 128 through 1024 px. Smaller images always keep
   the 2× limit for PNG. Lanczos handles unsupported images and failed traces.
-- SVG export can trace originals from 48 through 1024 px. Logoify estimates
+- SVG export can trace originals from 32 through 1024 px. Logoify estimates
   the palette, smooths edges at a higher working resolution and renders the
   paths back for a pixel comparison including alpha. A simple vertical
   gradient on a solid background can be reconstructed for SVG output.
@@ -131,7 +145,10 @@ The frozen Pydantic `Logo` contains `data`, `format`, `width`, `height`,
 
 The built-in fetcher checks public addresses at every redirect, pins the
 connection to a verified IP and preserves the TLS server name. It limits each
-download to 10 seconds, five redirects and 4 MiB including after decompression.
+download to 10 seconds by default, five redirects and 4 MiB including after
+decompression. For slow DNS and redirects use
+`Logoify(fetcher=HttpFetcher(timeout=timedelta(seconds=45)))`. The hard
+upper limit is one minute per resource.
 Each page and its manifest contribute up to 24 links each. Invalid assets
 are skipped. Network and image limits can cause a lookup to miss an icon.
 
@@ -167,10 +184,10 @@ uv run --extra vector -m scripts.live --wide
 uv run --extra vector -m scripts.live --wide --baseline .live/wide/results.json
 ```
 
-Inspect `contact.png`, `results.json` and `report-icons.zip` under `.live/`
-or `.live/wide/`. Every domain has a row, including the largest rejected
-candidate when available. The archive only includes rows marked `ok` and
-their source metadata. The review list in `scripts/benchmark.py` records
+Inspect `contact.png`, `results.json`, `report-icons.zip` and `small-icons.zip`
+under `.live/` or `.live/wide/`. Every domain has a row. The report archive
+includes only rows marked `ok`. Small reserves have their own archive.
+The review list in `scripts/benchmark.py` records
 manual observations from this sample. Recheck it when sites change.
 Logoify itself does not verify brand identity.
 
@@ -180,8 +197,30 @@ SVG or PNG, or from traced SVG to PNG. New successes cannot offset losses.
 Use `--require-all` to fail on any gap or pending review. Unexpected errors
 and rendering failures fail the run in all modes.
 
-On 21 December 2026 two consecutive checks rendered 135 of 150 domains,
-including 105 of the 120 additions. Fourteen had only 16–44 px images and
-one failed DNS resolution. Eight outputs were set aside for manual review.
-The final archive contained 27 original SVGs, 80 traced SVGs and 20 PNGs.
-This is a fixed sample. Availability, source quality and branding can change.
+### Supplemental sources
+
+```bash
+uv run --extra vector -m scripts.live --wide --timeout 45 --supplements --require-coverage
+```
+
+This opt-in check uses the same domains and tries the reviewed URLs in
+[`scripts/supplements.json`](scripts/supplements.json) only for gaps, small
+reserves and flagged results. The list includes official assets, app icons,
+organization avatars, a regional favicon and historical icons. Some entries
+isolate a symbol from the original artwork. The catalog is specific to this
+sample and is never loaded by `Logoify.find`. Normal site lookups are fresh.
+Reviewed files are cached separately and checked against a SHA-256 digest
+on every use. The original outcome remains in the `automatic` field.
+
+Find the complete bundle in `.live/wide/supplemented/all-icons.zip`.
+It separates regular results (`ok`), reviewed alternatives (`verified`),
+older branding (`historical`) and small reserves (`small`). Check the status
+and source in `sources.json` before using a mark. `--require-coverage` fails
+when any domain has no file. `--require-all` still demands regular results.
+The baseline comparison counts only regular results, so a supplement cannot
+hide a regression. The catalog and `--no-external` are mutually exclusive.
+
+On 22 December 2026 the 150-domain sample yielded 133 regular files, 11
+reviewed alternatives, three historical icons and three small reserves with
+the command above. This measures coverage for a fixed set with manual
+supplements. Site availability and branding can change.

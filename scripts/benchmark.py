@@ -10,7 +10,17 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from PIL import Image, ImageDraw
 
-from logoify import Format, Logo, Logoify, LogoNotFound, Result, SiteUnreachable, Source
+from logoify import (
+    FetchError,
+    Format,
+    Logo,
+    Logoify,
+    LogoNotFound,
+    Result,
+    SiteUnreachable,
+    Source,
+)
+from scripts.supplements import Supplement, load_supplements
 
 _REVIEW = {
     "fitogram.pro": "Casino branding on the current site",
@@ -77,6 +87,8 @@ class _Check:
     detail: str = ""
     asset: _Asset | None = None
     small: Logo | None = None
+    automatic: str = ""
+    reference: str = ""
 
 
 def sample(*, wide: bool) -> dict[str, list[str]]:
@@ -89,14 +101,30 @@ def sample(*, wide: bool) -> dict[str, list[str]]:
 
 
 async def run_sample(
-    client: Logoify, directory: Path, groups: dict[str, list[str]]
+    client: Logoify,
+    directory: Path,
+    groups: dict[str, list[str]],
+    *,
+    supplements: Logoify | None = None,
 ) -> list[dict[str, str | int]]:
     domains = list(chain.from_iterable(groups.values()))
     if not domains or len(domains) != len(set(domains)):
         raise ValueError("Expected distinct domains")
     checks = {}
+    catalog = (
+        await asyncio.to_thread(load_supplements) if supplements is not None else {}
+    )
     async for result in client.find_many(domains, concurrency=6):
         check = await _check(result)
+        if supplements is not None and check.status in {
+            "review",
+            "small",
+            "unreachable",
+            "no icon",
+        }:
+            entry = catalog.get(result.domain)
+            if entry is not None:
+                check = await _supplement(supplements, check, entry)
         checks[result.domain] = check
         description = check.asset.kind if check.asset is not None else check.detail
         sys.stdout.write(f"{result.domain} {check.status} {description}\n")
@@ -149,6 +177,25 @@ def _failure(domain: str, error: Exception | None) -> _Check:
             return _Check(domain, "error", repr(error))
 
 
+async def _supplement(client: Logoify, original: _Check, entry: Supplement) -> _Check:
+    try:
+        logo = await entry.load(client)
+        if logo.small:
+            return original
+        asset = await _export(original.domain, logo)
+    except (FetchError, ValueError, OSError, RuntimeError) as exc:
+        sys.stderr.write(f"{original.domain} skipped supplement: {exc}\n")
+        return original
+    return _Check(
+        original.domain,
+        entry.category,
+        entry.description,
+        asset=asset,
+        automatic=original.status,
+        reference=entry.reference,
+    )
+
+
 async def _export(domain: str, logo: Logo) -> _Asset:
     try:
         svg = await logo.to_svg(require_vector=True)
@@ -173,18 +220,42 @@ def _write(
             row = _describe(group, check)
             _draw(sheet, len(rows), check)
             rows.append(row)
-    for status, filename in (("ok", "report-icons.zip"), ("small", "small-icons.zip")):
+    archives = {
+        "ok": "report-icons.zip",
+        "small": "small-icons.zip",
+        "verified": "verified-icons.zip",
+        "historical": "historical-icons.zip",
+    }
+    for status, filename in archives.items():
         packed = [row for row in rows if row["status"] == status]
-        with ZipFile(directory / filename, "w", compression=ZIP_DEFLATED) as archive:
-            for row in packed:
-                asset = checks[str(row["domain"])].asset
-                if asset is not None:
-                    archive.writestr(asset.filename, asset.output)
-            archive.writestr("sources.json", json.dumps(packed, indent=2))
+        _archive(directory / filename, packed, checks, grouped=False)
+    included = [row for row in rows if "file" in row]
+    _archive(directory / "all-icons.zip", included, checks, grouped=True)
     sheet.save(directory / "contact.png")
     report = directory / "results.json"
     report.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
     return rows
+
+
+def _archive(
+    path: Path,
+    rows: list[dict[str, str | int]],
+    checks: dict[str, _Check],
+    *,
+    grouped: bool,
+) -> None:
+    sources = []
+    with ZipFile(path, "w", compression=ZIP_DEFLATED) as archive:
+        for row in rows:
+            asset = checks[str(row["domain"])].asset
+            if asset is None:
+                raise ValueError("Missing exported asset")
+            filename = asset.filename
+            if grouped:
+                filename = f"{row['status']}/{filename}"
+            archive.writestr(filename, asset.output)
+            sources.append(dict(row, file=filename))
+        archive.writestr("sources.json", json.dumps(sources, indent=2))
 
 
 def _describe(group: str, check: _Check) -> dict[str, str | int]:
@@ -204,9 +275,11 @@ def _describe(group: str, check: _Check) -> dict[str, str | int]:
             width=logo.width,
             height=logo.height,
         )
+    if check.automatic:
+        row.update(automatic=check.automatic, reference=check.reference)
     if asset is not None:
         row["output"] = asset.kind
-        if check.status in {"ok", "small"}:
+        if check.status in {"ok", "small", "verified", "historical"}:
             row["file"] = asset.filename
         if asset.kind == "PNG":
             with Image.open(BytesIO(asset.output)) as image:

@@ -1,4 +1,5 @@
 from datetime import timedelta
+from hashlib import sha256
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -110,3 +111,25 @@ async def test_expired_cache_fetches_new_original(tmp_path):
     )
     logo = await second.find("example.org")
     assert logo.size == 180
+
+
+async def test_verified_asset_is_cached_separately_and_pinned(tmp_path):
+    source = Website("96.png")
+    client = Logoify(cache_dir=tmp_path, fetcher=source)
+    url = "https://cdn.test/96.png"
+    pin = sha256((FIXTURES / "96.png").read_bytes()).hexdigest()
+    icon = await client.verified_icon(url, expected_sha256=pin)
+    second = await client.verified_icon(url, expected_sha256=pin)
+    assert second.source == Source.VERIFIED
+    assert second.data == icon.data
+    assert source.calls == [url]
+    with pytest.raises(ValueError, match="changed"):
+        await client.verified_icon(url, expected_sha256="0" * 64)
+
+
+async def test_disabled_provider_also_disables_reviewed_urls(tmp_path):
+    source = Website("96.png")
+    client = Logoify(cache_dir=tmp_path, fetcher=source, allow_external=False)
+    with pytest.raises(ValueError, match="disabled"):
+        await client.verified_icon("https://cdn.test/96.png", expected_sha256="0" * 64)
+    assert not source.calls

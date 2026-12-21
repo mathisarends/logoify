@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass
 from datetime import timedelta
+from hashlib import sha256
 from pathlib import Path
 from types import TracebackType
 from typing import Self
@@ -9,8 +10,8 @@ from typing import Self
 from logoify.cache import Cache, FileCache
 from logoify.discovery import discover
 from logoify.fetch import Fetcher, HttpFetcher
-from logoify.images import Upscaler, render
-from logoify.models import Logo
+from logoify.images import Upscaler, inspect_image, render
+from logoify.models import Logo, Source
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,6 +105,31 @@ class Logoify:
                 domain, self._fetch, min_size, allow_external=self._allow_external
             )
             await self._cache.put(key, logo)
+        return logo.with_upscaler(self._upscaler)
+
+    async def verified_icon(self, url: str, *, expected_sha256: str) -> Logo:
+        if not self._allow_external:
+            raise ValueError("External supplements are disabled")
+        key = f"verified:{expected_sha256}:{url}"
+        cached = await self._cache.get(key)
+        if cached is not None:
+            checksum = await asyncio.to_thread(sha256, cached.data)
+            if checksum.hexdigest() == expected_sha256:
+                return cached.with_upscaler(self._upscaler)
+        resource = await self._fetch(url)
+        digest = await asyncio.to_thread(sha256, resource.data)
+        if digest.hexdigest() != expected_sha256:
+            raise ValueError("Reviewed image changed")
+        info = await asyncio.to_thread(inspect_image, resource.data)
+        logo = Logo(
+            data=resource.data,
+            format=info.format,
+            width=info.width,
+            height=info.height,
+            source=Source.VERIFIED,
+            url=resource.url,
+        )
+        await self._cache.put(key, logo)
         return logo.with_upscaler(self._upscaler)
 
 

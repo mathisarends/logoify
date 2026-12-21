@@ -1,10 +1,17 @@
 import gzip
 import socket
+from datetime import timedelta
 
 import httpx2
 import pytest
 
 from logoify import FetchError, HttpFetcher
+
+
+@pytest.mark.parametrize("seconds", [0, 61])
+def test_archive_timeout_remains_bounded(seconds):
+    with pytest.raises(ValueError, match="Timeout"):
+        HttpFetcher(timeout=timedelta(seconds=seconds))
 
 
 @pytest.fixture
