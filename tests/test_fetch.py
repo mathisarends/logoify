@@ -1,0 +1,54 @@
+import socket
+
+import httpx2
+import pytest
+
+from logoify import FetchError, HttpFetcher
+
+
+@pytest.fixture
+def public_dns(monkeypatch):
+    def resolve(host, *args, **kwargs):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+
+
+async def test_connects_to_pinned_ip_and_preserves_tls_name(public_dns):
+    def respond(request):
+        assert request.url.host == "93.184.216.34"
+        assert request.headers["host"] == "example.org"
+        assert request.extensions["sni_hostname"] == "example.org"
+        return httpx2.Response(200, content=b"ok")
+
+    fetcher = HttpFetcher(transport=httpx2.MockTransport(respond))
+    resource = await fetcher("https://example.org/")
+    assert resource.data == b"ok"
+    assert resource.url == "https://example.org/"
+
+
+@pytest.mark.parametrize(
+    "target", ["127.0.0.1", "::1", "10.0.0.1", "169.254.169.254", "224.0.0.1"]
+)
+async def test_rejects_private_dns_after_redirect(monkeypatch, target):
+    def resolve(host, *args, **kwargs):
+        address = "93.184.216.34" if host == "example.org" else target
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 0))]
+
+    def redirect(request):
+        assert request.headers["host"] == "example.org"
+        return httpx2.Response(302, headers={"location": "https://internal.example/"})
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    fetcher = HttpFetcher(transport=httpx2.MockTransport(redirect))
+    with pytest.raises(FetchError, match="Non-public"):
+        await fetcher("https://example.org/")
+
+
+async def test_limits_body_without_trusting_content_length(public_dns):
+    def oversized(request):
+        return httpx2.Response(200, content=b"x" * 4_194_305)
+
+    fetcher = HttpFetcher(transport=httpx2.MockTransport(oversized))
+    with pytest.raises(FetchError, match="too large"):
+        await fetcher("https://example.org/")

@@ -1,0 +1,95 @@
+import asyncio
+import socket
+from dataclasses import dataclass
+from ipaddress import ip_address
+from typing import Protocol
+from urllib.parse import urljoin
+
+import httpx2
+
+_MAX_BYTES = 4 * 1024 * 1024
+_MAX_REDIRECTS = 5
+_TIMEOUT_SECONDS = 10
+
+
+class FetchError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Resource:
+    url: str
+    data: bytes
+
+
+class Fetcher(Protocol):
+    """Retrieve public resources, validating each redirect and bounding downloads."""
+
+    async def __call__(self, url: str) -> Resource:
+        """Return the final URL and bytes or raise FetchError."""
+
+
+class HttpFetcher:
+    def __init__(self, *, transport: httpx2.AsyncBaseTransport | None = None):
+        self._transport = transport
+
+    async def __call__(self, url: str) -> Resource:
+        try:
+            async with asyncio.timeout(_TIMEOUT_SECONDS):
+                return await self._download(url)
+        except (OSError, ValueError, httpx2.HTTPError, httpx2.InvalidURL) as exc:
+            raise FetchError(f"Cannot fetch {url}") from exc
+
+    async def _download(self, url: str) -> Resource:
+        limits = httpx2.Limits(max_keepalive_connections=0)
+        async with httpx2.AsyncClient(
+            trust_env=False, limits=limits, transport=self._transport
+        ) as client:
+            for _ in range(_MAX_REDIRECTS + 1):
+                target = httpx2.URL(url)
+                address = await _resolve(target)
+                headers = {
+                    "Host": target.netloc.decode("ascii"),
+                    "Accept-Encoding": "identity",
+                }
+                extensions = {"sni_hostname": target.raw_host.decode("ascii")}
+                client.cookies.clear()
+                async with client.stream(
+                    "GET",
+                    target.copy_with(host=address),
+                    headers=headers,
+                    extensions=extensions,
+                ) as response:
+                    if response.has_redirect_location:
+                        url = urljoin(url, response.headers["location"])
+                        continue
+                    response.raise_for_status()
+                    data = await _read(response)
+                    return Resource(url, data)
+        raise FetchError("Too many redirects")
+
+
+async def _resolve(url: httpx2.URL) -> str:
+    if url.scheme not in {"https", "http"} or not url.host or url.userinfo:
+        raise FetchError("Expected a public HTTP(S) URL")
+    if url.port is not None or "%" in url.host:
+        raise FetchError("Nonstandard port or scoped address")
+    loop = asyncio.get_running_loop()
+    records = await loop.getaddrinfo(
+        url.raw_host.decode("ascii"), None, type=socket.SOCK_STREAM
+    )
+    addresses = [ip_address(record[4][0]) for record in records]
+    if not addresses or any(not ip.is_global or ip.is_multicast for ip in addresses):
+        raise FetchError("Non-public address")
+    return str(min(addresses, key=lambda ip: ip.version))
+
+
+async def _read(response: httpx2.Response) -> bytes:
+    if response.headers.get("content-encoding", "identity") != "identity":
+        raise FetchError("Unexpected content encoding")
+    data = bytearray()
+    async for chunk in response.aiter_bytes():
+        if len(data) + len(chunk) > _MAX_BYTES:
+            raise FetchError("Response too large")
+        data.extend(chunk)
+    return bytes(data)
