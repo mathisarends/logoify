@@ -272,5 +272,5 @@ async def test_signed_thumbnail_urls_are_never_rewritten(tmp_path):
     )
     client = Logoify(fetcher=pages, cache_dir=tmp_path, allow_external=False)
     with pytest.raises(LogoNotFound):
-        await client.find("example.org")
+        await client.find("example.org", min_size=64)
     assert HOME + "cdn/shop/files/example.png" not in pages.calls

@@ -13,6 +13,7 @@ class SavedLogo(BaseModel, frozen=True):
     size: int
     source: Source
     url: str
+    small: bool = False
 
 
 class SavedVector(SavedLogo):
@@ -41,12 +42,15 @@ async def save_logo(
             size=logo.size,
             source=logo.source,
             url=logo.url,
+            small=logo.small,
             traced=svg != logo.data,
         )
     png = await logo.to_png(size)
     actual_size = unpack_from(">I", png, 16)[0]
     saved = await asyncio.to_thread(_write, destination, png)
-    return SavedLogo(path=saved, size=actual_size, source=logo.source, url=logo.url)
+    return SavedLogo(
+        path=saved, size=actual_size, source=logo.source, url=logo.url, small=logo.small
+    )
 
 
 def _write(path: Path, data: bytes) -> Path:

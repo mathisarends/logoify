@@ -67,10 +67,11 @@ async def test_manifest_paths_use_final_page_and_manifest_urls(tmp_path):
 
 async def test_too_small_keeps_candidates_and_does_not_reuse_permissive_cache(tmp_path):
     client = Logoify(cache_dir=tmp_path, fetcher=Website("32.png"))
-    logo = await client.find("example.org", min_size=16)
+    logo = await client.find("example.org")
     assert logo.size == 32
+    assert logo.small
     with pytest.raises(LogoNotFound) as failure:
-        await client.find("example.org")
+        await client.find("example.org", min_size=48)
     assert [item.size for item in failure.value.candidates] == [32]
 
 

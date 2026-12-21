@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 from logoify.images import Format, Upscaler, render
 from logoify.svg import inspect_svg
 
+SMALL_LIMIT = 48
+
 
 class Source(StrEnum):
     ICON = "icon"
@@ -37,6 +39,10 @@ class Logo(BaseModel):
     @property
     def size(self) -> int:
         return min(self.width, self.height)
+
+    @property
+    def small(self) -> bool:
+        return self.format != Format.SVG and self.size < SMALL_LIMIT
 
     def with_upscaler(self, upscaler: Upscaler) -> Self:
         logo = self.model_copy()

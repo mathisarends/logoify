@@ -131,6 +131,8 @@ async def _check(result: Result) -> _Check:
         return _Check(domain, "render error", repr(exc))
     if domain in _REVIEW:
         return _Check(domain, "review", _REVIEW[domain], asset)
+    if result.logo.small:
+        return _Check(domain, "small", f"{result.logo.size} px", asset)
     return _Check(domain, "ok", asset=asset)
 
 
@@ -165,20 +167,20 @@ def _write(
     directory.mkdir(parents=True, exist_ok=True)
     sheet = Image.new("RGB", (1440, ((len(checks) + 5) // 6) * 270), "#eff1f4")
     rows = []
-    packed = []
-    with ZipFile(
-        directory / "report-icons.zip", "w", compression=ZIP_DEFLATED
-    ) as archive:
-        for group, domains in groups.items():
-            for domain in domains:
-                check = checks[domain]
-                row = _describe(group, check)
-                _draw(sheet, len(rows), check)
-                rows.append(row)
-                if check.status == "ok" and check.asset is not None:
-                    archive.writestr(check.asset.filename, check.asset.output)
-                    packed.append(row)
-        archive.writestr("sources.json", json.dumps(packed, indent=2))
+    for group, domains in groups.items():
+        for domain in domains:
+            check = checks[domain]
+            row = _describe(group, check)
+            _draw(sheet, len(rows), check)
+            rows.append(row)
+    for status, filename in (("ok", "report-icons.zip"), ("small", "small-icons.zip")):
+        packed = [row for row in rows if row["status"] == status]
+        with ZipFile(directory / filename, "w", compression=ZIP_DEFLATED) as archive:
+            for row in packed:
+                asset = checks[str(row["domain"])].asset
+                if asset is not None:
+                    archive.writestr(asset.filename, asset.output)
+            archive.writestr("sources.json", json.dumps(packed, indent=2))
     sheet.save(directory / "contact.png")
     report = directory / "results.json"
     report.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
@@ -204,8 +206,11 @@ def _describe(group: str, check: _Check) -> dict[str, str | int]:
         )
     if asset is not None:
         row["output"] = asset.kind
-        if check.status == "ok":
+        if check.status in {"ok", "small"}:
             row["file"] = asset.filename
+        if asset.kind == "PNG":
+            with Image.open(BytesIO(asset.output)) as image:
+                row["png_size"] = image.width
     return row
 
 
@@ -220,7 +225,7 @@ def _draw(sheet: Image.Image, index: int, check: _Check) -> None:
             sheet.paste(
                 tile, (x + 120 - tile.width // 2, y + 106 - tile.height // 2), tile
             )
-        origin = "Review" if check.status == "review" else asset.original.source
+        origin = asset.original.source if check.status == "ok" else check.status
         label = f"{asset.kind}  /  {origin}"
     else:
         draw.text(

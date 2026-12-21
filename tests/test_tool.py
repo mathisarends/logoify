@@ -19,6 +19,7 @@ async def test_report_tool_reports_actual_capped_size_and_source(tmp_path):
         "size": 192,
         "source": "icon",
         "url": "https://cdn.test/96.png",
+        "small": False,
     }
 
 
@@ -44,10 +45,17 @@ async def test_report_svg_has_paths_and_reports_tracing(tmp_path):
     assert b"<image" not in path.read_bytes()
 
 
-async def test_missing_vector_does_not_replace_an_existing_slide_asset(tmp_path):
+async def test_small_png_reports_its_limit_in_the_agent_response(tmp_path):
     client = Logoify(cache_dir=tmp_path, fetcher=Website("32.png"))
+    saved = await save_logo("example.org", tmp_path / "small.png", client=client)
+    assert saved.small
+    assert saved.size == 64
+
+
+async def test_missing_vector_does_not_replace_an_existing_slide_asset(tmp_path):
+    client = Logoify(cache_dir=tmp_path, fetcher=Website("16.png"))
     path = tmp_path / "existing.svg"
     path.write_bytes(b"original")
     with pytest.raises(ValueError, match="vector"):
-        await save_logo("example.org", path, client=client, min_size=32)
+        await save_logo("example.org", path, client=client)
     assert path.read_bytes() == b"original"

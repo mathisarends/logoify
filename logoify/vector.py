@@ -21,7 +21,7 @@ class _RGB(NamedTuple):
 
 
 def trace(image: Image.Image, *, allow_gradient: bool) -> bytes | None:
-    if _tracer is None or min(image.size) < 48 or max(image.size) > 1024:
+    if _tracer is None or min(image.size) < 32 or max(image.size) > 1024:
         return None
     palette = _palette(image)
     if palette is None:

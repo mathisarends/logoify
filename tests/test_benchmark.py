@@ -23,7 +23,7 @@ async def test_live_check_packaging_survives_site_failures_offline(tmp_path):
         if url == "https://broken.test/":
             raise FetchError("Timeout")
         if url == "https://small.test/favicon.ico":
-            return Resource(url, (FIXTURES / "32.png").read_bytes())
+            return Resource(url, (FIXTURES / "16.png").read_bytes())
         if url == "https://small.test/":
             return Resource(url, b"<html></html>")
         if url.endswith("/icon.svg"):
@@ -38,17 +38,21 @@ async def test_live_check_packaging_survives_site_failures_offline(tmp_path):
     assert [row["domain"] for row in rows] == sites
     assert [row["status"] for row in rows] == [
         "unreachable",
-        "too small",
+        "small",
         "review",
         "ok",
     ]
-    assert rows[1]["width"] == 32
+    assert rows[1]["width"] == 16
+    assert rows[1]["png_size"] == 32
     assert rows[3]["output"] == "original SVG"
     assert json.loads((tmp_path / "results.json").read_bytes()) == rows
     with ZipFile(tmp_path / "report-icons.zip") as archive:
         assert archive.namelist() == ["good.test.svg", "sources.json"]
         assert archive.read("good.test.svg") == (FIXTURES / "icon.svg").read_bytes()
         assert json.loads(archive.read("sources.json")) == [rows[3]]
+    with ZipFile(tmp_path / "small-icons.zip") as archive:
+        assert archive.namelist() == ["small.test.png", "sources.json"]
+        assert json.loads(archive.read("sources.json")) == [rows[1]]
 
 
 @pytest.mark.parametrize(

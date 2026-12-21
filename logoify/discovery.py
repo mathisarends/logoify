@@ -8,11 +8,11 @@ from logoify.errors import LogoNotFound, SiteUnreachable
 from logoify.fetch import Fetcher, FetchError, Resource
 from logoify.images import Format, inspect_image
 from logoify.markup import Link, manifest_links, original_links, page_links
-from logoify.models import Logo, Source
+from logoify.models import SMALL_LIMIT, Logo, Source
 
 _PARALLEL_ICONS = 4
 _PREFERRED_SIZE = 64
-_RESERVE_SIZE = 48
+_MINIMUM_SIZE = 16
 _PRIORITY = {
     Source.MANIFEST: 1,
     Source.APPLE: 2,
@@ -37,7 +37,7 @@ async def discover(
 ) -> Logo:
     search = _Search(fetch)
     preferred = _PREFERRED_SIZE if min_size is None else min_size
-    minimum = _RESERVE_SIZE if min_size is None else min_size
+    minimum = SMALL_LIMIT if min_size is None else min_size
     host, page = await _homepage(domain, fetch)
     if isinstance(page, FetchError):
         if page.status_code in {403, 404}:
@@ -56,6 +56,10 @@ async def discover(
         )
         if external is not None:
             return external
+    if min_size is None:
+        small = search.best(_MINIMUM_SIZE)
+        if small is not None:
+            return small
     if isinstance(page, FetchError) and not search.candidates:
         raise SiteUnreachable(domain) from page
     raise LogoNotFound(domain, tuple(search.candidates))

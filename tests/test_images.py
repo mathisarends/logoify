@@ -71,23 +71,24 @@ async def test_flat_artwork_becomes_paths():
 
 
 async def test_small_raster_stays_embedded_in_svg():
-    assert b"data:image/png;base64," in await original("32.png").to_svg()
+    assert b"data:image/png;base64," in await original("16.png").to_svg()
 
 
 async def test_strict_svg_refuses_raster_wrappers():
     with pytest.raises(ValueError, match="vector"):
-        await original("32.png").to_svg(require_vector=True)
+        await original("16.png").to_svg(require_vector=True)
 
 
 @pytest.mark.skipif(find_spec("vtracer") is None, reason="requires vector extra")
-async def test_small_flat_icon_gets_scalable_paths_and_keeps_png_limit():
-    logo = original("64.png")
+@pytest.mark.parametrize("filename", ["32.png", "64.png"])
+async def test_small_flat_icon_gets_scalable_paths_and_keeps_png_limit(filename):
+    logo = original(filename)
     svg = await logo.to_svg(require_vector=True)
     assert b"viewBox=" in svg
     assert b"<path" in svg
     assert b"<image" not in svg
     with Image.open(BytesIO(await logo.to_png(2048))) as png:
-        assert png.size == (128, 128)
+        assert png.size == (2 * logo.size, 2 * logo.size)
 
 
 @pytest.mark.skipif(find_spec("vtracer") is None, reason="requires vector extra")
