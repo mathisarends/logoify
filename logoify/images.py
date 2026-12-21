@@ -4,7 +4,7 @@ from enum import StrEnum
 from io import BytesIO
 from typing import Protocol
 
-from PIL import Image, ImageOps
+from PIL import IcoImagePlugin, Image, ImageOps
 
 from logoify.svg import inspect_svg, render_svg
 from logoify.vector import trace
@@ -70,16 +70,41 @@ def render(data: bytes, *, size: int, output: Format) -> bytes:
 
 def _decode(data: bytes) -> Image.Image:
     try:
-        source = Image.open(BytesIO(data), formats=("PNG", "ICO", "WEBP"))
+        with Image.open(BytesIO(data), formats=("PNG", "ICO", "WEBP")) as source:
+            if isinstance(source, IcoImagePlugin.IcoImageFile):
+                return _ico_frame(source)
+            return _rgba(source)
     except Image.DecompressionBombError as exc:
         raise ValueError("Oversized icon") from exc
-    with source as image:
-        if max(image.size) > 4096:
-            raise ValueError("Icon dimensions too large")
-        rgba = image.convert("RGBA")
-        if not rgba.getbbox():
-            raise ValueError("Empty icon")
-        return rgba
+    except (IndexError, EOFError) as exc:
+        raise ValueError("Truncated icon") from exc
+
+
+def _ico_frame(source: IcoImagePlugin.IcoImageFile) -> Image.Image:
+    frames = source.ico.entry
+    if len(frames) > 128:
+        raise ValueError("Too many ICO frames")
+    order = sorted(
+        range(len(frames)),
+        key=lambda i: (min(frames[i].dim), frames[i].color_depth),
+        reverse=True,
+    )
+    for index in order:
+        try:
+            with source.ico.frame(index) as frame:
+                return _rgba(frame)
+        except (ValueError, OSError, SyntaxError):
+            continue
+    raise ValueError("No readable ICO frame")
+
+
+def _rgba(image: Image.Image) -> Image.Image:
+    if max(image.size) > 4096:
+        raise ValueError("Icon dimensions too large")
+    rgba = image.convert("RGBA")
+    if not rgba.getbbox():
+        raise ValueError("Empty icon")
+    return rgba
 
 
 def _png(image: Image.Image, size: int) -> bytes:

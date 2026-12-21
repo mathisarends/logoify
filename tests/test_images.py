@@ -46,6 +46,14 @@ async def test_raster_scaling_limit(name, expected):
         assert image.size == (expected, expected)
 
 
+async def test_same_size_ico_frames_prefer_true_color():
+    icon = original("depths.ico")
+    assert icon.size == 48
+    with Image.open(BytesIO(await icon.to_png(512))) as image:
+        assert image.size == (96, 96)
+        assert image.getpixel((48, 48)) == (10, 170, 75, 255)
+
+
 @pytest.mark.skipif(find_spec("vtracer") is None, reason="requires vector extra")
 async def test_flat_artwork_becomes_paths():
     svg = await original("128.png").to_svg()
