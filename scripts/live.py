@@ -46,7 +46,7 @@ _DOMAINS = [
 ]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _Asset:
     domain: str
     original: Logo

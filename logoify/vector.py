@@ -1,5 +1,6 @@
 from importlib.util import find_spec
 from io import BytesIO
+from itertools import chain
 from typing import NamedTuple
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
@@ -126,7 +127,7 @@ def _palette(image: Image.Image) -> Image.Image | None:
     if not inks:
         return None
     palette = Image.new("P", (1, 1))
-    channels = [channel for ink in inks for channel in ink]
+    channels = bytes(chain.from_iterable(inks))
     palette.putpalette(channels)
     return palette
 
