@@ -10,7 +10,7 @@ from logoify.models import Source
 _MAX_LINKS = 24
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Link:
     source: Source
     url: str

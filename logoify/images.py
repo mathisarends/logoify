@@ -17,7 +17,7 @@ class Format(StrEnum):
     WEBP = "webp"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Dimensions:
     format: Format
     width: int
