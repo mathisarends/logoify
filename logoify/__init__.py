@@ -1,10 +1,10 @@
-from logoify.cache import Cache, FileCache
-from logoify.client import Logoify, Result, find_logo
-from logoify.errors import LogoNotFound, SiteUnreachable
-from logoify.fetch import Fetcher, FetchError, HttpFetcher, Resource
-from logoify.images import Format, Upscaler
-from logoify.models import Logo, Source
-from logoify.tool import SavedLogo, SavedVector, save_logo
+from .cache import Cache, FileCache
+from .client import Logoify, Result, find_logo
+from .errors import LogoNotFound, SiteUnreachable
+from .fetch import Fetcher, FetchError, HttpFetcher, Resource
+from .images import Format, Upscaler
+from .models import Logo, Source
+from .tool import SavedLogo, SavedVector, save_logo
 
 __all__ = [
     "Cache",
