@@ -55,8 +55,8 @@ When the site cannot provide a usable icon, Logoify may send the resolved
 hostname to Google's public S2 favicon service. This includes HTTP errors
 and read timeouts. For a failed two-label host such as `example.org` with
 no suitable S2 result, it tries S2 for `www.example.org` once. The service
-can change or have stale icons. A hit is
-labeled `google-s2`. Logoify skips this step on unresolved names, blocked
+can change or have stale icons. A hit is labeled `google-s2`.
+Logoify skips this step on unresolved names, blocked
 addresses and connection errors. It never uses a browser.
 
 Use `Logoify(allow_external=False)`, `find_logo(domain, allow_external=False)`
@@ -101,8 +101,10 @@ confirmed SVG. It then prefers a manifest icon, an Apple touch icon and a
 linked raster icon. Tile, mask and maskable-only entries are reserves.
 For undersized Shopify thumbnails it tries up to two original files with
 the version preserved. It also checks standard icon paths, square image
-metadata, a size-specific
-Apple touch icon, `/favicon.svg` and an unlinked `/site.webmanifest`.
+metadata, a size-specific Apple touch icon, `/favicon.svg` and an unlinked
+`/site.webmanifest`. JPEG touch icons rank behind other eligible touch
+icons to avoid compression artifacts. A linked JPEG icon competes with
+the standard favicon on decoded size.
 Among equal-size ICO frames the highest color depth wins.
 
 Supported raster formats are PNG, ICO, WebP, JPEG, GIF and AVIF.
@@ -147,9 +149,34 @@ Use the pinned Python 3.13 for development. Smelt requires Python 3.12+.
 The hooks run Ruff, mypy, ty, Pylint and Smelt. Run
 `uv run smelt context logoify/client.py` before editing a module.
 
-The tests use local fixtures and mock HTTP. Run
-`uv run --extra vector -m scripts.live` separately for a fresh 30-company
-check. Inspect `.live/contact.png` and use `.live/report-icons.zip` for
-the SVGs, PNG fallbacks and source metadata. The December 2026 sample
-produced 30 usable icons, including 7 original SVGs and 23 traced SVGs.
-Site availability, source quality and external results vary across runs.
+## Live integration checks
+
+The default test suite uses local fixtures and mock HTTP. Run the separate
+live check with `uv run --extra vector -m scripts.live` for the original
+30 companies. Add `--wide` to include 120 more domains from
+[`scripts/domains.json`](scripts/domains.json), including `vivir.cloud`.
+Both modes bypass cache hits. Add `--no-external` to disable Google S2.
+
+```bash
+uv run --extra vector -m scripts.live --wide
+uv run --extra vector -m scripts.live --wide --baseline .live/wide/results.json
+```
+
+Inspect `contact.png`, `results.json` and `report-icons.zip` under `.live/`
+or `.live/wide/`. Every domain has a row, including the largest rejected
+candidate when available. The archive only includes rows marked `ok` and
+their source metadata. The review list in `scripts/benchmark.py` records
+manual observations from this sample. Recheck it when sites change.
+Logoify itself does not verify brand identity.
+
+The comparison reads the previous report before overwriting it. It exits
+with status 1 for any lost export or downgrade from original SVG to traced
+SVG or PNG, or from traced SVG to PNG. New successes cannot offset losses.
+Use `--require-all` to fail on any gap or pending review. Unexpected errors
+and rendering failures fail the run in all modes.
+
+On 21 December 2026 two consecutive checks rendered 135 of 150 domains,
+including 105 of the 120 additions. Fourteen had only 16–44 px images and
+one failed DNS resolution. Eight outputs were set aside for manual review.
+The final archive contained 27 original SVGs, 80 traced SVGs and 20 PNGs.
+This is a fixed sample. Availability, source quality and branding can change.

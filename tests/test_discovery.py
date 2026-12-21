@@ -1,7 +1,9 @@
 import socket
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from logoify import FetchError, Logoify, LogoNotFound, Resource, SiteUnreachable, Source
 
@@ -20,6 +22,24 @@ class Pages:
         if url not in self.resources:
             raise FetchError("Forbidden", status_code=403)
         return Resource(url, self.resources[url])
+
+
+async def test_wix_portal_links_keep_encoded_transform_and_choose_apple(tmp_path):
+    root = "https://cdn.test/media/example%7Emv2.png/v1/fill/"
+    apple = root + "w_180%2Ch_180/icon.png"
+    pages = Pages(
+        {
+            HOME: (FIXTURES / "portal.html").read_bytes(),
+            root + "w_32%2Ch_32/icon.png": (FIXTURES / "32.png").read_bytes(),
+            root + "w_192%2Ch_192/icon.png": (FIXTURES / "128.png").read_bytes(),
+            apple: (FIXTURES / "180.png").read_bytes(),
+        }
+    )
+    logo = await Logoify(fetcher=pages, cache_dir=tmp_path).find("example.org")
+    assert logo.url == apple
+    assert logo.source == Source.APPLE
+    assert logo.size == 180
+    assert PROVIDER not in pages.calls
 
 
 async def test_linked_vector_stops_before_other_downloads(tmp_path):
@@ -210,6 +230,35 @@ async def test_shop_thumbnail_can_resolve_to_larger_original_with_version(tmp_pa
     )
     logo = await Logoify(fetcher=pages, cache_dir=tmp_path).find("example.org")
     assert pages.calls == [HOME, small, original]
+    assert logo.size == 128
+
+
+async def test_touch_png_is_preferred_over_mislabeled_jpeg(tmp_path):
+    buffer = BytesIO()
+    Image.new("RGB", (144, 144), "navy").save(buffer, format="JPEG")
+    pages = Pages(
+        {
+            HOME: b'<link rel="apple-touch-icon" href="/large.png"><link rel="apple-touch-icon" href="/clean.png">',
+            HOME + "large.png": buffer.getvalue(),
+            HOME + "clean.png": (FIXTURES / "128.png").read_bytes(),
+        }
+    )
+    logo = await Logoify(fetcher=pages, cache_dir=tmp_path).find("example.org")
+    assert logo.url == HOME + "clean.png"
+
+
+async def test_jpeg_icon_does_not_hide_a_larger_favicon(tmp_path):
+    buffer = BytesIO()
+    Image.new("RGB", (96, 96), "navy").save(buffer, format="JPEG")
+    pages = Pages(
+        {
+            HOME: b'<link rel="icon" href="/asset.ico">',
+            HOME + "asset.ico": buffer.getvalue(),
+            HOME + "favicon.ico": (FIXTURES / "128.png").read_bytes(),
+        }
+    )
+    logo = await Logoify(fetcher=pages, cache_dir=tmp_path).find("example.org")
+    assert logo.source == Source.FAVICON
     assert logo.size == 128
 
 

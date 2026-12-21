@@ -28,6 +28,7 @@ _PRIORITY = {
 
 class _Rank(NamedTuple):
     priority: int
+    jpeg_touch_icon: bool
     negative_size: int
 
 
@@ -103,7 +104,12 @@ class _Search:
             entries = await self._manifest(manifests[0])
             assets.extend(entries)
         await self.collect(assets)
-        if self.best(preferred) is not None:
+        selected = self.best(preferred)
+        if selected is not None:
+            if selected.format == Format.JPEG and selected.source == Source.ICON:
+                await self.collect(
+                    [Link(Source.FAVICON, urljoin(page.url, "/favicon.ico"))]
+                )
             return
         originals = original_links(assets)
         if originals:
@@ -199,11 +205,12 @@ def _public_domain(domain: str) -> bool:
 
 def _rank(icon: Logo) -> _Rank:
     if icon.source == Source.ICON and icon.format == Format.SVG:
-        return _Rank(0, 0)
+        return _Rank(0, jpeg_touch_icon=False, negative_size=0)
     priority = _PRIORITY[icon.source]
-    if icon.format == Format.ICO and icon.source == Source.ICON:
+    if icon.format in {Format.ICO, Format.JPEG} and icon.source == Source.ICON:
         priority = _PRIORITY[Source.FAVICON]
-    return _Rank(priority, -icon.size)
+    jpeg_touch_icon = icon.source == Source.APPLE and icon.format == Format.JPEG
+    return _Rank(priority, jpeg_touch_icon, -icon.size)
 
 
 async def _candidate(link: Link, fetch: Fetcher) -> Logo | None:

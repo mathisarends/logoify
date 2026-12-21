@@ -1,0 +1,233 @@
+import asyncio
+import json
+import sys
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from PIL import Image, ImageDraw
+
+from logoify import Format, Logo, Logoify, LogoNotFound, Result, SiteUnreachable
+
+_REVIEW = {
+    "fitogram.pro": "Casino branding on the current site",
+    "cocuun.com": "Redirect to Mantau",
+    "vereinify.com": "Redirect to the Kurabu product page",
+    "tarent.de": "Redirect to Qvest",
+    "codecentric.de": "Pixelated despite the large ICO frame",
+    "miele.de": "Loss of wordmark detail in the trace",
+    "schwalbe.com": "Very low contrast on light backgrounds",
+    "mercadolibre.com.br": "Fine details blurred at presentation size",
+}
+_DOMAINS = [
+    "viadee.de",
+    "sap.com",
+    "siemens.com",
+    "bosch.com",
+    "bmw.com",
+    "mercedes-benz.com",
+    "adidas.com",
+    "volkswagen.de",
+    "telekom.de",
+    "allianz.com",
+    "deutsche-bank.de",
+    "dhl.com",
+    "github.com",
+    "gitlab.com",
+    "microsoft.com",
+    "apple.com",
+    "google.com",
+    "amazon.com",
+    "cloudflare.com",
+    "stripe.com",
+    "shopify.com",
+    "figma.com",
+    "notion.so",
+    "slack.com",
+    "atlassian.com",
+    "spotify.com",
+    "netflix.com",
+    "adobe.com",
+    "ibm.com",
+    "nvidia.com",
+]
+
+
+@dataclass(frozen=True)
+class _Asset:
+    domain: str
+    original: Logo
+    output: bytes
+    preview: bytes
+    kind: str
+
+    @property
+    def filename(self) -> str:
+        suffix = "png" if self.kind == "PNG" else "svg"
+        return f"{self.domain}.{suffix}"
+
+
+@dataclass(frozen=True)
+class _Check:
+    domain: str
+    status: str
+    detail: str = ""
+    asset: _Asset | None = None
+    small: Logo | None = None
+
+
+def sample(*, wide: bool) -> dict[str, list[str]]:
+    groups = {"Original 30": _DOMAINS}
+    if wide:
+        script = Path(__file__)
+        path = script.with_name("domains.json")
+        groups.update(json.loads(path.read_text(encoding="utf-8")))
+    return groups
+
+
+async def run_sample(
+    client: Logoify, directory: Path, groups: dict[str, list[str]]
+) -> list[dict[str, str | int]]:
+    domains = [domain for group in groups.values() for domain in group]
+    if not domains or len(domains) != len(set(domains)):
+        raise ValueError("Expected distinct domains")
+    checks = {}
+    async for result in client.find_many(domains, concurrency=6):
+        check = await _check(result)
+        checks[result.domain] = check
+        description = check.asset.kind if check.asset is not None else check.detail
+        sys.stdout.write(f"{result.domain} {check.status} {description}\n")
+    return await asyncio.to_thread(_write, directory, groups, checks)
+
+
+def regressions(
+    previous: Sequence[Mapping[str, str | int]],
+    current: Sequence[Mapping[str, str | int]],
+) -> list[str]:
+    ranks = {"original SVG": 3, "traced SVG": 2, "PNG": 1}
+    scores = {
+        row["domain"]: ranks[str(row["output"])]
+        for row in current
+        if row["status"] == "ok"
+    }
+    return [
+        str(row["domain"])
+        for row in previous
+        if row["status"] == "ok"
+        and scores.get(row["domain"], 0) < ranks[str(row["output"])]
+    ]
+
+
+async def _check(result: Result) -> _Check:
+    domain = result.domain
+    if result.logo is None:
+        return _failure(domain, result.error)
+    try:
+        asset = await _export(domain, result.logo)
+    except (ValueError, OSError, RuntimeError) as exc:
+        return _Check(domain, "render error", repr(exc))
+    if domain in _REVIEW:
+        return _Check(domain, "review", _REVIEW[domain], asset)
+    return _Check(domain, "ok", asset=asset)
+
+
+def _failure(domain: str, error: Exception | None) -> _Check:
+    match error:
+        case LogoNotFound() if error.candidates:
+            best = max(error.candidates, key=lambda logo: logo.size)
+            return _Check(domain, "too small", f"{best.size} px", small=best)
+        case SiteUnreachable():
+            return _Check(domain, "unreachable", str(error.__cause__))
+        case LogoNotFound():
+            return _Check(domain, "no icon", str(error))
+        case _:
+            return _Check(domain, "error", repr(error))
+
+
+async def _export(domain: str, logo: Logo) -> _Asset:
+    try:
+        svg = await logo.to_svg(require_vector=True)
+    except ValueError:
+        png = await logo.to_png(512)
+        return _Asset(domain, logo, png, png, "PNG")
+    vector = logo.model_copy(update={"data": svg, "format": Format.SVG})
+    preview = await vector.to_png(512)
+    kind = "original SVG" if logo.format == Format.SVG else "traced SVG"
+    return _Asset(domain, logo, svg, preview, kind)
+
+
+def _write(
+    directory: Path, groups: dict[str, list[str]], checks: dict[str, _Check]
+) -> list[dict[str, str | int]]:
+    directory.mkdir(parents=True, exist_ok=True)
+    sheet = Image.new("RGB", (1440, ((len(checks) + 5) // 6) * 270), "#eff1f4")
+    rows = []
+    packed = []
+    with ZipFile(
+        directory / "report-icons.zip", "w", compression=ZIP_DEFLATED
+    ) as archive:
+        for group, domains in groups.items():
+            for domain in domains:
+                check = checks[domain]
+                row = _describe(group, check)
+                _draw(sheet, len(rows), check)
+                rows.append(row)
+                if check.status == "ok" and check.asset is not None:
+                    archive.writestr(check.asset.filename, check.asset.output)
+                    packed.append(row)
+        archive.writestr("sources.json", json.dumps(packed, indent=2))
+    sheet.save(directory / "contact.png")
+    report = directory / "results.json"
+    report.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
+    return rows
+
+
+def _describe(group: str, check: _Check) -> dict[str, str | int]:
+    row: dict[str, str | int] = {
+        "group": group,
+        "domain": check.domain,
+        "status": check.status,
+        "detail": check.detail,
+    }
+    asset = check.asset
+    logo = asset.original if asset is not None else check.small
+    if logo is not None:
+        row.update(
+            source=logo.source,
+            url=logo.url,
+            format=logo.format,
+            width=logo.width,
+            height=logo.height,
+        )
+    if asset is not None:
+        row["output"] = asset.kind
+        if check.status == "ok":
+            row["file"] = asset.filename
+    return row
+
+
+def _draw(sheet: Image.Image, index: int, check: _Check) -> None:
+    x, y = index % 6 * 240, index // 6 * 270
+    draw = ImageDraw.Draw(sheet)
+    asset = check.asset
+    if asset is not None:
+        with Image.open(BytesIO(asset.preview)) as image:
+            tile = image.convert("RGBA")
+            tile.thumbnail((188, 188), Image.Resampling.LANCZOS)
+            sheet.paste(
+                tile, (x + 120 - tile.width // 2, y + 106 - tile.height // 2), tile
+            )
+        origin = "Review" if check.status == "review" else asset.original.source
+        label = f"{asset.kind}  /  {origin}"
+    else:
+        draw.text(
+            (x + 120, y + 106), check.status, fill="#932921", anchor="mm", font_size=20
+        )
+        label = check.detail if check.small is not None else check.status
+    color = "#455770" if check.status == "ok" else "#932921"
+    draw.text(
+        (x + 120, y + 222), check.domain, fill="#0b182c", anchor="mm", font_size=17
+    )
+    draw.text((x + 120, y + 246), label, fill=color, anchor="mm", font_size=13)
