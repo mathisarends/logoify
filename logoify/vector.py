@@ -5,15 +5,18 @@ from PIL import Image, ImageChops, ImageStat
 
 from logoify.svg import render_svg
 
+_tracer = None
 if find_spec("vtracer"):
     import vtracer
 
+    _tracer = vtracer
+
 
 def trace(image: Image.Image) -> bytes | None:
-    if not find_spec("vtracer") or max(image.size) > 1024 or not _flat(image):
+    if _tracer is None or max(image.size) > 1024 or not _flat(image):
         return None
     try:
-        svg = vtracer.convert_pixels(
+        svg: bytes = _tracer.convert_pixels(
             image.tobytes(), image.width, image.height
         ).encode()
         png = render_svg(svg, max(image.size))

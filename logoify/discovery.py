@@ -12,6 +12,7 @@ from logoify.images import Format, inspect_image
 from logoify.models import Logo, Source
 
 _MAX_LINKS = 24
+_PARALLEL_ICONS = 4
 
 
 @dataclass(frozen=True)
@@ -32,9 +33,7 @@ async def discover(domain: str, fetch: Fetcher, min_size: int) -> Logo:
         raise SiteUnreachable(domain) from exc
     links = await asyncio.to_thread(_links, page)
     assets = await _expand(links, fetch)
-    requests = [_candidate(asset, fetch) for asset in assets]
-    icons = await asyncio.gather(*requests)
-    candidates = [icon for icon in icons if icon is not None]
+    candidates = await _collect(assets, fetch)
     valid = [
         icon
         for icon in candidates
@@ -52,6 +51,16 @@ async def discover(domain: str, fetch: Fetcher, min_size: int) -> Logo:
                 return icon
             candidates.append(icon)
     raise LogoNotFound(domain, tuple(candidates))
+
+
+async def _collect(assets: list[_Link], fetch: Fetcher) -> list[Logo]:
+    candidates: list[Logo] = []
+    for offset in range(0, len(assets), _PARALLEL_ICONS):
+        batch = assets[offset : offset + _PARALLEL_ICONS]
+        requests = [_candidate(asset, fetch) for asset in batch]
+        icons = await asyncio.gather(*requests)
+        candidates.extend(icon for icon in icons if icon is not None)
+    return candidates
 
 
 def _fallbacks(page: Resource) -> list[_Link]:
