@@ -159,7 +159,8 @@ def _prepare(image: Image.Image, palette: Image.Image) -> Image.Image:
 
 
 def _matches(original: Image.Image, svg: bytes) -> bool:
-    png = render_svg(svg, min(1024, 4 * max(original.size)))
+    side = max(original.size)
+    png = render_svg(svg, max(side, min(512, 4 * side)))
     with Image.open(BytesIO(png)) as rendered:
         if any(original.getchannel("A").histogram()[:128]) and rendered.convert(
             "RGBA"

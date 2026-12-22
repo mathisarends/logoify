@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator, Iterable
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass
 from hashlib import sha256
 from types import TracebackType
@@ -10,6 +11,7 @@ from .discovery import discover
 from .fetch import Fetcher, HttpFetcher
 from .images import Upscaler, inspect_image, render
 from .models import Logo, Source
+from .workers import prepare_renderer
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,9 +99,12 @@ class Logoify:
         key = f"v3:{domain}:{min_size}:{self._allow_external}"
         logo = await self._cached(key)
         if logo is None:
-            logo = await discover(
-                domain, self._fetch, min_size, allow_external=self._allow_external
-            )
+            if self._upscaler is render:
+                prepare_renderer()
+            async with self._session() as fetch:
+                logo = await discover(
+                    domain, fetch, min_size, allow_external=self._allow_external
+                )
             await self._remember(key, logo)
         return logo.with_upscaler(self._upscaler)
 
@@ -127,6 +132,11 @@ class Logoify:
         )
         await self._remember(key, logo)
         return logo.with_upscaler(self._upscaler)
+
+    def _session(self) -> AbstractAsyncContextManager[Fetcher]:
+        if type(self._fetch) is HttpFetcher:
+            return self._fetch.session()
+        return nullcontext(self._fetch)
 
     async def _cached(self, key: str) -> Logo | None:
         return None if self._cache is None else await self._cache.get(key)

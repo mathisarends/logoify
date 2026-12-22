@@ -1,4 +1,3 @@
-import asyncio
 from enum import StrEnum
 from typing import Self
 
@@ -8,8 +7,8 @@ from .images import (
     Format,
     Upscaler,
     render,
-    render_output,
 )
+from .workers import render_off_loop
 
 SMALL_LIMIT = 48
 
@@ -95,8 +94,7 @@ class Logo(BaseModel):
     async def _render(
         self, output: Format, size: int, transparent_on: str | None
     ) -> RenderedLogo:
-        result = await asyncio.to_thread(
-            render_output,
+        result = await render_off_loop(
             self.data,
             self._upscaler,
             output=output,

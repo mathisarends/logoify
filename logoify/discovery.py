@@ -5,7 +5,7 @@ from typing import NamedTuple
 from urllib.parse import urljoin, urlsplit
 
 from .errors import LogoNotFound, SiteUnreachable
-from .fetch import Fetcher, FetchError, Resource
+from .fetch import Fetcher, FetchError, HttpSession, Resource
 from .images import Format, inspect_image, matches_icon
 from .markup import (
     Link,
@@ -45,6 +45,12 @@ async def discover(
 ) -> Logo:
     search = _Search(fetch)
     minimum = SMALL_LIMIT if min_size is None else min_size
+    if (
+        isinstance(fetch, HttpSession)
+        and domain.count(".") == 1
+        and _public_domain(domain)
+    ):
+        fetch.prefetch(f"https://www.{domain}/")
     host, page = await _homepage(domain, fetch)
     best = await search.primary(host, page, min_size)
     if best is not None:

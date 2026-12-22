@@ -1,13 +1,15 @@
 from dataclasses import dataclass
 from enum import StrEnum
 from io import BytesIO
-from typing import Protocol
+from typing import Protocol, Self
 
 from PIL import IcoImagePlugin, Image, ImageChops, ImageOps, ImageStat
 
 from .background import matches_cutout, remove_background
 from .svg import inspect_svg, render_svg
 from .vector import trace
+
+_TRANSPARENCY_PROBE = 128
 
 
 class Format(StrEnum):
@@ -41,6 +43,9 @@ class VectorUnavailable(Exception):
         super().__init__(
             "No faithful vector available. Install logoify[vector] or use PNG."
         )
+
+    def __reduce__(self) -> tuple[type[Self], tuple[()]]:
+        return type(self), ()
 
 
 class Upscaler(Protocol):
@@ -150,7 +155,7 @@ def _describe(data: bytes, output: Format, decision: str) -> Rendering:
             width, height = inspect_svg(data)
         except ValueError as exc:
             raise VectorUnavailable from exc
-        image = _decode(render_svg(data, 512))
+        image = _decode(render_svg(data, _TRANSPARENCY_PROBE))
     else:
         image = _decode(data)
         width, height = image.size
