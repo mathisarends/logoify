@@ -91,19 +91,22 @@ def _paths(image: Image.Image, palette: Image.Image, *, curved: bool = False) ->
     if _tracer is None:
         raise ValueError("Missing vector extra")
     cleaned = _prepare(image, palette)
+    transparent = sum(image.getchannel("A").histogram()[:128])
+    margin = 1 if 0 < transparent < image.width * image.height * 0.01 else 0
+    canvas = ImageOps.expand(cleaned, margin) if margin else cleaned
     config = (
         _tracer.Config(mode="spline", corner_threshold=50, simplify=0.7, optimize=0)
         if curved
         else _tracer.Config(mode="polygon", simplify=1.5, filter_speckle=3)
     )
     svg: bytes = _tracer.convert_pixels(
-        cleaned.tobytes(), cleaned.width, cleaned.height, config
+        canvas.tobytes(), canvas.width, canvas.height, config
     ).encode()
     viewport = (
-        f'viewBox="0 0 {cleaned.width} {cleaned.height}" '
+        f'viewBox="{margin} {margin} {cleaned.width} {cleaned.height}" '
         f'width="{image.width}" height="{image.height}"'
     )
-    dimensions = f'width="{cleaned.width}" height="{cleaned.height}"'
+    dimensions = f'width="{canvas.width}" height="{canvas.height}"'
     return svg.replace(dimensions.encode(), viewport.encode(), 1)
 
 
@@ -158,6 +161,10 @@ def _prepare(image: Image.Image, palette: Image.Image) -> Image.Image:
 def _matches(original: Image.Image, svg: bytes) -> bool:
     png = render_svg(svg, min(1024, 4 * max(original.size)))
     with Image.open(BytesIO(png)) as rendered:
+        if any(original.getchannel("A").histogram()[:128]) and rendered.convert(
+            "RGBA"
+        ).getchannel("A").getextrema() == (255, 255):
+            return False
         scaled = rendered.resize(original.size, Image.Resampling.LANCZOS)
         delta = ImageChops.difference(original.convert("RGBa"), scaled.convert("RGBa"))
     stats = ImageStat.Stat(delta)

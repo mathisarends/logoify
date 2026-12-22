@@ -21,7 +21,7 @@ architecture:
       may_depend_on: [api]
       third_party: {allow: [PIL]}
     rendering:
-      modules: [logoify.images, logoify.svg, logoify.vector]
+      modules: [logoify.images, logoify.svg, logoify.vector, logoify.background]
       may_depend_on: []
       third_party: {allow: [PIL, resvg_py, vtracer]}
     models:

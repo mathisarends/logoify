@@ -15,6 +15,8 @@ def main() -> int:
     )
     parser.add_argument("domain")
     parser.add_argument("path", type=Path, help="PNG or vector-only SVG destination")
+    parser.add_argument("--background", choices=("keep", "auto"), default="keep")
+    parser.add_argument("--on-color", help="Slide color as #RRGGBB for contrast checks")
     parser.add_argument(
         "--size", type=int, default=512, help="Target PNG side in pixels"
     )
@@ -33,6 +35,8 @@ def main() -> int:
             size=args.size,
             min_size=args.min_size,
             client=client,
+            background=args.background,
+            on_color=args.on_color,
         )
         saved = asyncio.run(job)
     except (LogoNotFound, SiteUnreachable, ValueError, OSError) as exc:

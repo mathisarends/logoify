@@ -1,4 +1,4 @@
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from dataclasses import dataclass
 from enum import StrEnum
 from io import BytesIO
@@ -6,6 +6,7 @@ from typing import Protocol
 
 from PIL import IcoImagePlugin, Image, ImageChops, ImageOps, ImageStat
 
+from logoify.background import matches_cutout, remove_background
 from logoify.svg import inspect_svg, render_svg
 from logoify.vector import trace
 
@@ -35,7 +36,7 @@ class Upscaler(Protocol):
 
 
 def inspect_image(data: bytes) -> Dimensions:
-    if data.lstrip().startswith((b"<", b"\xef\xbb\xbf")):
+    if _is_svg(data):
         width, height = inspect_svg(data)
         probe = render_svg(data, 64)
         _decode(probe)
@@ -57,10 +58,47 @@ def matches_icon(reference: bytes, candidate: bytes) -> bool:
     return max(stats.mean) <= 10 and max(stats.rms) <= 32
 
 
+def render_output(
+    data: bytes,
+    upscaler: Upscaler,
+    *,
+    size: int,
+    output: Format,
+    background: str,
+    on_color: str | None,
+    require_vector: bool,
+) -> tuple[bytes, str]:
+    if background not in ("keep", "auto"):
+        raise ValueError("Expected background='keep' or 'auto'")
+    decision = "kept" if background == "keep" else "missing_target"
+    if background == "auto" and on_color is not None:
+        prepared, decision = remove_background(
+            _preview(data), data, svg=_is_svg(data), on_color=on_color
+        )
+        if decision == "removed":
+            result = upscaler(prepared, size=size, output=output)
+            if _verified(prepared, result, on_color, require_vector=require_vector):
+                return result, decision
+            decision = "ambiguous_background"
+    result = upscaler(data, size=size, output=output)
+    if require_vector:
+        try:
+            inspect_svg(result)
+        except ValueError as exc:
+            raise ValueError(
+                "No faithful vector available. Install logoify[vector] or use PNG."
+            ) from exc
+    return result, decision
+
+
+def has_transparency(data: bytes) -> bool:
+    return _preview(data).getchannel("A").getextrema() != (255, 255)
+
+
 def render(data: bytes, *, size: int, output: Format) -> bytes:
     if not 1 <= size <= 4096:
         raise ValueError("Expected size between 1 and 4096")
-    if data.lstrip().startswith((b"<", b"\xef\xbb\xbf")):
+    if _is_svg(data):
         inspect_svg(data)
         if output == Format.SVG:
             return data
@@ -79,6 +117,40 @@ def render(data: bytes, *, size: int, output: Format) -> bytes:
     if output == Format.SVG:
         return _embedded(png, size)
     return png
+
+
+def _verified(
+    prepared: bytes, result: bytes, on_color: str, *, require_vector: bool
+) -> bool:
+    try:
+        if require_vector and not _is_svg(result):
+            return False
+        if (
+            not require_vector
+            and _is_svg(result)
+            and b"data:image/png;base64," in result
+        ):
+            encoded = result.partition(b"data:image/png;base64,")[2].partition(b'"')[0]
+            png = b64decode(encoded, validate=True)
+            image = _decode(png)
+            if result != _embedded(png, image.width):
+                return False
+        else:
+            image = _preview(result)
+        return matches_cutout(_preview(prepared), image, on_color)
+    except (ValueError, RuntimeError, OSError):
+        return False
+
+
+def _preview(data: bytes) -> Image.Image:
+    if _is_svg(data):
+        inspect_svg(data)
+        return _decode(render_svg(data, 512))
+    return _decode(data)
+
+
+def _is_svg(data: bytes) -> bool:
+    return data.lstrip().startswith((b"<", b"\xef\xbb\xbf"))
 
 
 def _decode(data: bytes) -> Image.Image:

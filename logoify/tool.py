@@ -5,7 +5,7 @@ from struct import unpack_from
 from pydantic import BaseModel
 
 from logoify.client import Logoify
-from logoify.models import Source
+from logoify.models import Background, Source
 
 
 class SavedLogo(BaseModel, frozen=True):
@@ -14,6 +14,9 @@ class SavedLogo(BaseModel, frozen=True):
     source: Source
     url: str
     small: bool = False
+    has_transparency: bool = False
+    background_removed: bool = False
+    background_decision: str = "kept"
 
 
 class SavedVector(SavedLogo):
@@ -27,6 +30,8 @@ async def save_logo(
     size: int = 512,
     min_size: int | None = None,
     client: Logoify | None = None,
+    background: Background = "keep",
+    on_color: str | None = None,
 ) -> SavedLogo:
     destination = Path(path)
     suffix = destination.suffix.lower()
@@ -34,23 +39,27 @@ async def save_logo(
         raise ValueError("The report tool expects a .png or .svg destination")
     finder = Logoify() if client is None else client
     logo = await finder.find(domain, min_size=min_size)
-    if suffix == ".svg":
-        svg = await logo.to_svg(size, require_vector=True)
-        saved = await asyncio.to_thread(_write, destination, svg)
-        return SavedVector(
-            path=saved,
-            size=logo.size,
-            source=logo.source,
-            url=logo.url,
-            small=logo.small,
-            traced=svg != logo.data,
-        )
-    png = await logo.to_png(size)
-    actual_size = unpack_from(">I", png, 16)[0]
-    saved = await asyncio.to_thread(_write, destination, png)
-    return SavedLogo(
-        path=saved, size=actual_size, source=logo.source, url=logo.url, small=logo.small
+    vector = suffix == ".svg"
+    result = await logo.render_for_report(
+        size=size, vector=vector, background=background, on_color=on_color
     )
+    actual_size = logo.size if vector else unpack_from(">I", result.data, 16)[0]
+    saved = await asyncio.to_thread(_write, destination, result.data)
+    metadata = SavedLogo(
+        path=saved,
+        size=actual_size,
+        source=logo.source,
+        url=logo.url,
+        small=logo.small,
+        has_transparency=result.has_transparency,
+        background_removed=result.background_removed,
+        background_decision=result.background_decision,
+    )
+    if vector:
+        return SavedVector.model_validate(
+            metadata.model_dump() | {"traced": logo.format != "svg"}
+        )
+    return metadata
 
 
 def _write(path: Path, data: bytes) -> Path:

@@ -1,12 +1,18 @@
 import asyncio
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
-from logoify.images import Format, Upscaler, render
-from logoify.svg import inspect_svg
+from logoify.images import (
+    Format,
+    Upscaler,
+    has_transparency,
+    render,
+    render_output,
+)
 
 SMALL_LIMIT = 48
 
@@ -25,6 +31,20 @@ class Source(StrEnum):
     PLAY = "google-play"
     SYMBOL = "site-symbol"
     VERIFIED = "verified-url"
+
+
+Background = Literal["keep", "auto"]
+
+
+@dataclass(frozen=True, slots=True)
+class RenderedLogo:
+    data: bytes = field(repr=False)
+    has_transparency: bool
+    background_decision: str
+
+    @property
+    def background_removed(self) -> bool:
+        return self.background_decision == "removed"
 
 
 class Logo(BaseModel):
@@ -53,29 +73,86 @@ class Logo(BaseModel):
         logo._upscaler = upscaler
         return logo
 
-    async def to_png(self, size: int = 512) -> bytes:
-        return await asyncio.to_thread(
-            self._upscaler, self.data, size=size, output=Format.PNG
+    async def to_png(
+        self,
+        size: int = 512,
+        *,
+        background: Background = "keep",
+        on_color: str | None = None,
+    ) -> bytes:
+        data, _ = await self._render(
+            Format.PNG, size, background=background, on_color=on_color
         )
+        return data
 
-    async def to_svg(self, size: int = 512, *, require_vector: bool = False) -> bytes:
-        svg = await asyncio.to_thread(
-            self._upscaler, self.data, size=size, output=Format.SVG
+    async def to_svg(
+        self,
+        size: int = 512,
+        *,
+        require_vector: bool = False,
+        background: Background = "keep",
+        on_color: str | None = None,
+    ) -> bytes:
+        data, _ = await self._render(
+            Format.SVG,
+            size,
+            background=background,
+            on_color=on_color,
+            require_vector=require_vector,
         )
-        if require_vector:
-            try:
-                await asyncio.to_thread(inspect_svg, svg)
-            except ValueError as exc:
-                raise ValueError(
-                    "No faithful vector available. Install logoify[vector] or use PNG."
-                ) from exc
-        return svg
+        return data
 
-    async def save(self, path: str | Path, *, size: int = 512) -> Path:
+    async def save(
+        self,
+        path: str | Path,
+        *,
+        size: int = 512,
+        background: Background = "keep",
+        on_color: str | None = None,
+    ) -> Path:
         destination = Path(path)
-        if destination.suffix.lower() == ".svg":
-            data = await self.to_svg(size)
-        else:
-            data = await self.to_png(size)
+        output = Format.SVG if destination.suffix.lower() == ".svg" else Format.PNG
+        data, _ = await self._render(
+            output, size, background=background, on_color=on_color
+        )
         await asyncio.to_thread(destination.write_bytes, data)
         return destination
+
+    async def render_for_report(
+        self,
+        *,
+        size: int = 512,
+        vector: bool = False,
+        background: Background = "keep",
+        on_color: str | None = None,
+    ) -> RenderedLogo:
+        output = Format.SVG if vector else Format.PNG
+        data, decision = await self._render(
+            output,
+            size,
+            background=background,
+            on_color=on_color,
+            require_vector=vector,
+        )
+        transparent = await asyncio.to_thread(has_transparency, data)
+        return RenderedLogo(data, transparent, decision)
+
+    async def _render(
+        self,
+        output: Format,
+        size: int,
+        *,
+        background: Background,
+        on_color: str | None,
+        require_vector: bool = False,
+    ) -> tuple[bytes, str]:
+        return await asyncio.to_thread(
+            render_output,
+            self.data,
+            self._upscaler,
+            output=output,
+            size=size,
+            background=background,
+            on_color=on_color,
+            require_vector=require_vector,
+        )

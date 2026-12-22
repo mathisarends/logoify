@@ -50,6 +50,53 @@ If the vector extra is missing or tracing loses too much detail, the tool
 raises `ValueError` and leaves any existing SVG untouched. Use PNG as a
 fallback. Check traced contours and colors before publishing a large mark.
 
+## Slide backgrounds
+
+The default `background="keep"` preserves the artwork. Use `background="auto"`
+and the actual slide color in `#RRGGBB` format to request a transparent mark.
+The color is used for testing only. It never becomes part of the output.
+
+```python
+logo = await find_logo("mercedes-benz.com")
+await logo.save("light.svg", background="auto", on_color="#F2F2F2")
+await logo.save("dark.png", background="auto", on_color="#181A20")
+```
+
+```bash
+uv run --extra vector logoify mercedes-benz.com dark.svg --background auto --on-color "#181A20"
+```
+
+`to_png`, `to_svg`, `save` and `save_logo` accept both options. For a strict
+vector export in memory, use `await logo.render_for_report(vector=True,
+background="auto", on_color="#181A20")`. It returns bytes in `data` plus the
+same background metadata as the CLI and `save_logo`.
+
+The automatic path looks for a uniform black or white border and a single
+flat foreground. It recovers opacity at antialiased edges and clears matching
+enclosed areas too. For a simple SVG it removes a separate backing element
+only if the remaining shapes reproduce the expected mask. It checks the
+foreground against the slide at a minimum contrast ratio of 3:1 and compares
+the rendered contours and colors. Complex artwork stays intact. A white ring
+on black keeps its background on a light slide and can lose it on a dark one.
+
+`has_transparency` describes the exported file, using a 512 px render for SVG.
+`background_removed` reports a successful cutout. `background_decision` gives
+the reason for each result.
+
+| Decision | Meaning |
+| --- | --- |
+| `kept` | Automatic removal was disabled. |
+| `missing_target` | No slide color was supplied. |
+| `already_transparent` | The original contains alpha. No cutout was attempted. |
+| `ambiguous_background` | The background, contour or export could not be verified. |
+| `insufficient_contrast` | The foreground would blend into the slide. |
+| `removed` | The transparent export passed the checks. |
+
+Review existing transparent logos against your slide as well. A black mark
+can be hard to see on a dark slide. Logoify leaves its colors unchanged.
+The cache always contains the original, so a second export can use another
+slide color.
+
 ## External fallback and privacy
 
 If the domain fails DNS resolution, Logoify also tries the `www.` host once.

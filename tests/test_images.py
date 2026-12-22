@@ -4,7 +4,7 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from logoify import Format, Logo, Source
 from logoify.images import inspect_image
@@ -68,6 +68,23 @@ async def test_flat_artwork_becomes_paths():
     svg = await original("128.png").to_svg()
     assert b"<path" in svg
     assert b"<image" not in svg
+
+
+@pytest.mark.skipif(find_spec("vtracer") is None, reason="requires vector extra")
+async def test_tracing_does_not_fill_small_transparent_corners():
+    image = Image.new("RGBA", (128, 128))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((0, 0, 127, 127), radius=7, fill="red")
+    draw.rectangle((40, 40, 88, 88), fill="white")
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    logo = original("128.png").model_copy(update={"data": buffer.getvalue()})
+    for vector in (False, True):
+        result = await logo.render_for_report(
+            vector=vector, background="auto", on_color="#F2F2F2"
+        )
+        assert result.has_transparency
+        assert result.background_decision == "already_transparent"
 
 
 async def test_small_raster_stays_embedded_in_svg():
