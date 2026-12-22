@@ -19,6 +19,7 @@ from logoify import (
     Result,
     SiteUnreachable,
     Source,
+    VectorUnavailable,
 )
 from scripts.supplements import Supplement, load_supplements
 
@@ -198,14 +199,14 @@ async def _supplement(client: Logoify, original: _Check, entry: Supplement) -> _
 
 async def _export(domain: str, logo: Logo) -> _Asset:
     try:
-        svg = await logo.to_svg(require_vector=True)
-    except ValueError:
-        png = await logo.to_png(512)
-        return _Asset(domain, logo, png, png, "PNG")
-    vector = logo.model_copy(update={"data": svg, "format": Format.SVG})
-    preview = await vector.to_png(512)
-    kind = "original SVG" if logo.format == Format.SVG else "traced SVG"
-    return _Asset(domain, logo, svg, preview, kind)
+        svg = await logo.to_svg()
+    except VectorUnavailable:
+        png = await logo.to_png()
+        return _Asset(domain, logo, png.data, png.data, "PNG")
+    vector = logo.model_copy(update={"data": svg.data, "format": Format.SVG})
+    preview = await vector.to_png()
+    kind = "traced SVG" if svg.traced else "original SVG"
+    return _Asset(domain, logo, svg.data, preview.data, kind)
 
 
 def _write(

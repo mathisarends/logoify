@@ -3,7 +3,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from logoify import FetchError, Logoify, Resource
+from logoify import FetchError, FileCache, Logoify, Resource
 from scripts.backgrounds import audit
 from scripts.benchmark import run_sample
 from tests.test_background import vector_logo
@@ -18,7 +18,7 @@ async def test_slide_exports_replay_originals_offline_and_preserve_sources(tmp_p
         raise FetchError("Missing", status_code=404)
 
     sites = ["company.test"]
-    client = Logoify(cache_dir=tmp_path / "cache", fetcher=fetch)
+    client = Logoify(cache=FileCache(tmp_path / "cache"), fetcher=fetch)
     await run_sample(client, tmp_path, {"test": sites})
     await audit(tmp_path, sites)
     with ZipFile(tmp_path / "backgrounds" / "assets.zip") as archive:

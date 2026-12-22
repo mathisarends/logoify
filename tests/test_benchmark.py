@@ -33,7 +33,7 @@ async def test_live_check_packaging_survives_site_failures_offline(tmp_path):
         raise FetchError("Missing", status_code=404)
 
     sites = ["broken.test", "small.test", "fitogram.pro", "good.test"]
-    client = Logoify(fetcher=fetch, cache_dir=tmp_path / "cache", allow_external=False)
+    client = Logoify(fetcher=fetch, allow_external=False)
     rows = await run_sample(client, tmp_path, {"test": sites})
     assert [row["domain"] for row in rows] == sites
     assert [row["status"] for row in rows] == [
@@ -92,7 +92,7 @@ async def test_failed_supplement_never_approves_a_flagged_icon(tmp_path):
             return Resource(url, b'<link rel="icon" href="/icon.svg">')
         return Resource(url, (FIXTURES / "icon.svg").read_bytes())
 
-    client = Logoify(fetcher=website, cache_dir=tmp_path / "cache")
+    client = Logoify(fetcher=website)
     rows = await run_sample(
         client, tmp_path, {"test": ["fitogram.pro"]}, supplements=client
     )

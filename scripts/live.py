@@ -7,7 +7,7 @@ from datetime import timedelta
 from itertools import chain
 from pathlib import Path
 
-from logoify import HttpFetcher, Logoify
+from logoify import FileCache, HttpFetcher, Logoify
 from scripts.backgrounds import audit
 from scripts.benchmark import regressions, run_sample, sample
 
@@ -61,13 +61,12 @@ async def _main() -> int:
         previous = json.loads(args.baseline.read_text(encoding="utf-8"))
     async with (
         Logoify(
-            cache_dir=directory / "cache",
-            cache_ttl=timedelta(0),
+            cache=FileCache(directory / "cache", ttl=timedelta(0)),
             fetcher=HttpFetcher(timeout=timedelta(seconds=args.timeout)),
             allow_external=not args.no_external,
         ) as client,
         Logoify(
-            cache_dir=directory / "verified-cache",
+            cache=FileCache(directory / "verified-cache"),
             fetcher=HttpFetcher(timeout=timedelta(seconds=45)),
             allow_external=args.supplements,
         ) as reviewed,

@@ -1,4 +1,3 @@
-from base64 import b64decode, b64encode
 from dataclasses import dataclass
 from enum import StrEnum
 from io import BytesIO
@@ -28,11 +27,27 @@ class Dimensions:
     height: int
 
 
+@dataclass(frozen=True, slots=True)
+class Rendering:
+    data: bytes
+    width: int
+    height: int
+    has_transparency: bool
+    background_decision: str
+
+
+class VectorUnavailable(Exception):
+    def __init__(self) -> None:
+        super().__init__(
+            "No faithful vector available. Install logoify[vector] or use PNG."
+        )
+
+
 class Upscaler(Protocol):
     """Render a validated original in a worker thread."""
 
     def __call__(self, data: bytes, *, size: int, output: Format) -> bytes:
-        """Return PNG or SVG bytes, respecting the source resolution."""
+        """Return PNG or SVG bytes, or raise VectorUnavailable for an SVG."""
 
 
 def inspect_image(data: bytes) -> Dimensions:
@@ -64,35 +79,25 @@ def render_output(
     *,
     size: int,
     output: Format,
-    background: str,
-    on_color: str | None,
-    require_vector: bool,
-) -> tuple[bytes, str]:
-    if background not in ("keep", "auto"):
-        raise ValueError("Expected background='keep' or 'auto'")
-    decision = "kept" if background == "keep" else "missing_target"
-    if background == "auto" and on_color is not None:
+    transparent_on: str | None,
+) -> Rendering:
+    decision = "kept"
+    if transparent_on is not None:
         prepared, decision = remove_background(
-            _preview(data), data, svg=_is_svg(data), on_color=on_color
+            _preview(data), data, svg=_is_svg(data), transparent_on=transparent_on
         )
         if decision == "removed":
-            result = upscaler(prepared, size=size, output=output)
-            if _verified(prepared, result, on_color, require_vector=require_vector):
-                return result, decision
+            cutout = _cutout(
+                prepared,
+                upscaler,
+                size=size,
+                output=output,
+                transparent_on=transparent_on,
+            )
+            if cutout is not None:
+                return _describe(cutout, output, decision)
             decision = "ambiguous_background"
-    result = upscaler(data, size=size, output=output)
-    if require_vector:
-        try:
-            inspect_svg(result)
-        except ValueError as exc:
-            raise ValueError(
-                "No faithful vector available. Install logoify[vector] or use PNG."
-            ) from exc
-    return result, decision
-
-
-def has_transparency(data: bytes) -> bool:
-    return _preview(data).getchannel("A").getextrema() != (255, 255)
+    return _describe(upscaler(data, size=size, output=output), output, decision)
 
 
 def render(data: bytes, *, size: int, output: Format) -> bytes:
@@ -111,35 +116,46 @@ def render(data: bytes, *, size: int, output: Format) -> bytes:
             if output == Format.SVG:
                 return svg
             return render_svg(svg, size)
+    if output == Format.SVG:
+        raise VectorUnavailable
     if pixels < 128:
         size = min(size, pixels * 2)
-    png = _png(image, size)
-    if output == Format.SVG:
-        return _embedded(png, size)
-    return png
+    return _png(image, size)
 
 
-def _verified(
-    prepared: bytes, result: bytes, on_color: str, *, require_vector: bool
-) -> bool:
+def _cutout(
+    prepared: bytes,
+    upscaler: Upscaler,
+    *,
+    size: int,
+    output: Format,
+    transparent_on: str,
+) -> bytes | None:
     try:
-        if require_vector and not _is_svg(result):
-            return False
-        if (
-            not require_vector
-            and _is_svg(result)
-            and b"data:image/png;base64," in result
-        ):
-            encoded = result.partition(b"data:image/png;base64,")[2].partition(b'"')[0]
-            png = b64decode(encoded, validate=True)
-            image = _decode(png)
-            if result != _embedded(png, image.width):
-                return False
-        else:
-            image = _preview(result)
-        return matches_cutout(_preview(prepared), image, on_color)
+        result = upscaler(prepared, size=size, output=output)
+    except VectorUnavailable:
+        return None
+    if output == Format.SVG and not _is_svg(result):
+        return None
+    try:
+        matches = matches_cutout(_preview(prepared), _preview(result), transparent_on)
     except (ValueError, RuntimeError, OSError):
-        return False
+        return None
+    return result if matches else None
+
+
+def _describe(data: bytes, output: Format, decision: str) -> Rendering:
+    if output == Format.SVG:
+        try:
+            width, height = inspect_svg(data)
+        except ValueError as exc:
+            raise VectorUnavailable from exc
+        image = _decode(render_svg(data, 512))
+    else:
+        image = _decode(data)
+        width, height = image.size
+    transparent = image.getchannel("A").getextrema() != (255, 255)
+    return Rendering(data, width, height, transparent, decision)
 
 
 def _preview(data: bytes) -> Image.Image:
@@ -201,13 +217,3 @@ def _png(image: Image.Image, size: int) -> bytes:
     buffer = BytesIO()
     canvas.save(buffer, format="PNG")
     return buffer.getvalue()
-
-
-def _embedded(data: bytes, size: int) -> bytes:
-    encoded = b64encode(data).decode("ascii")
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" '
-        f'xmlns:xlink="http://www.w3.org/1999/xlink">'
-        f'<image width="{size}" height="{size}" '
-        f'xlink:href="data:image/png;base64,{encoded}"/></svg>'
-    ).encode()

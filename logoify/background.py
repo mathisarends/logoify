@@ -44,11 +44,11 @@ class _Matte:
 
 
 def remove_background(
-    image: Image.Image, data: bytes, *, svg: bool, on_color: str
+    image: Image.Image, data: bytes, *, svg: bool, transparent_on: str
 ) -> tuple[bytes, str]:
-    if not re.fullmatch("#[0-9a-fA-F]{6}", on_color):
-        raise ValueError("Expected on_color in #RRGGBB format")
-    target = _RGB(*bytes.fromhex(on_color[1:]))
+    if not re.fullmatch("#[0-9a-fA-F]{6}", transparent_on):
+        raise ValueError("Expected transparent_on in #RRGGBB format")
+    target = _RGB(*bytes.fromhex(transparent_on[1:]))
     if image.getchannel("A").getextrema() != (255, 255):
         return data, "already_transparent"
     matte = _separate(image.convert("RGB"))

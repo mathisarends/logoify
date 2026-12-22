@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw
 
-from logoify import Format, Logo, Source
+from logoify import Format, Logo, Source, VectorUnavailable
 from logoify.images import inspect_image
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -34,13 +34,13 @@ def original(name: str) -> Logo:
     )
 
 
-async def test_svg_renders_at_requested_size_and_keeps_source(tmp_path):
+async def test_svg_renders_at_requested_size_and_keeps_source():
     logo = original("icon.svg")
     assert logo.size == 16
     assert logo.format == Format.SVG
-    assert await logo.to_svg() == logo.data
-    path = await logo.save(tmp_path / "report.png", size=384)
-    with Image.open(path) as image:
+    assert (await logo.to_svg()).data == logo.data
+    png = await logo.to_png(384)
+    with Image.open(BytesIO(png.data)) as image:
         assert image.size == (384, 384)
         assert image.getpixel((192, 192)) == (32, 69, 250, 255)
 
@@ -51,14 +51,15 @@ async def test_svg_renders_at_requested_size_and_keeps_source(tmp_path):
 )
 async def test_raster_scaling_limit(name, expected):
     png = await original(name).to_png(512)
-    with Image.open(BytesIO(png)) as image:
+    assert png.size == expected
+    with Image.open(BytesIO(png.data)) as image:
         assert image.size == (expected, expected)
 
 
 async def test_same_size_ico_frames_prefer_true_color():
     icon = original("depths.ico")
     assert icon.size == 48
-    with Image.open(BytesIO(await icon.to_png(512))) as image:
+    with Image.open(BytesIO((await icon.to_png(512)).data)) as image:
         assert image.size == (96, 96)
         assert image.getpixel((48, 48)) == (10, 170, 75, 255)
 
@@ -66,8 +67,9 @@ async def test_same_size_ico_frames_prefer_true_color():
 @pytest.mark.skipif(find_spec("vtracer") is None, reason="requires vector extra")
 async def test_flat_artwork_becomes_paths():
     svg = await original("128.png").to_svg()
-    assert b"<path" in svg
-    assert b"<image" not in svg
+    assert svg.traced
+    assert b"<path" in svg.data
+    assert b"<image" not in svg.data
 
 
 @pytest.mark.skipif(find_spec("vtracer") is None, reason="requires vector extra")
@@ -79,32 +81,37 @@ async def test_tracing_does_not_fill_small_transparent_corners():
     buffer = BytesIO()
     image.save(buffer, format="PNG")
     logo = original("128.png").model_copy(update={"data": buffer.getvalue()})
-    for vector in (False, True):
-        result = await logo.render_for_report(
-            vector=vector, background="auto", on_color="#F2F2F2"
-        )
+    for render in (logo.to_png, logo.to_svg):
+        result = await render(transparent_on="#F2F2F2")
         assert result.has_transparency
         assert result.background_decision == "already_transparent"
 
 
-async def test_small_raster_stays_embedded_in_svg():
-    assert b"data:image/png;base64," in await original("16.png").to_svg()
+async def test_svg_is_refused_when_only_pixels_are_available():
+    with pytest.raises(VectorUnavailable, match="use PNG"):
+        await original("16.png").to_svg()
 
 
-async def test_strict_svg_refuses_raster_wrappers():
-    with pytest.raises(ValueError, match="vector"):
-        await original("16.png").to_svg(require_vector=True)
+async def test_custom_upscaler_cannot_pass_a_raster_wrapper_off_as_vector():
+    def wrapper(data: bytes, *, size: int, output: Format) -> bytes:
+        return (
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'
+            b'<image href="data:image/png;base64,AAAA"/></svg>'
+        )
+
+    with pytest.raises(VectorUnavailable):
+        await original("16.png").with_upscaler(wrapper).to_svg()
 
 
 @pytest.mark.skipif(find_spec("vtracer") is None, reason="requires vector extra")
 @pytest.mark.parametrize("filename", ["32.png", "64.png"])
 async def test_small_flat_icon_gets_scalable_paths_and_keeps_png_limit(filename):
     logo = original(filename)
-    svg = await logo.to_svg(require_vector=True)
-    assert b"viewBox=" in svg
-    assert b"<path" in svg
-    assert b"<image" not in svg
-    with Image.open(BytesIO(await logo.to_png(2048))) as png:
+    svg = await logo.to_svg()
+    assert b"viewBox=" in svg.data
+    assert b"<path" in svg.data
+    assert b"<image" not in svg.data
+    with Image.open(BytesIO((await logo.to_png(2048)).data)) as png:
         assert png.size == (2 * logo.size, 2 * logo.size)
 
 
@@ -115,7 +122,7 @@ async def test_bad_trace_falls_back_to_lanczos(monkeypatch):
 
     monkeypatch.setattr(import_module("vtracer"), "convert_pixels", wrong_shape)
     png = await original("128.png").to_png(512)
-    with Image.open(BytesIO(png)) as image:
+    with Image.open(BytesIO(png.data)) as image:
         assert image.getpixel((256, 256)) == (255, 221, 51, 255)
 
 
@@ -124,7 +131,8 @@ async def test_gradient_stays_raster():
     buffer = BytesIO()
     gradient.save(buffer, format="PNG")
     logo = original("128.png").model_copy(update={"data": buffer.getvalue()})
-    assert b"data:image/png;base64," in await logo.to_svg()
+    with pytest.raises(VectorUnavailable):
+        await logo.to_svg()
 
 
 @pytest.mark.skipif(find_spec("vtracer") is None, reason="requires vector extra")
@@ -137,9 +145,9 @@ async def test_gradient_on_a_solid_background_keeps_its_shading_in_vector_output
     buffer = BytesIO()
     image.save(buffer, format="PNG")
     logo = original("128.png").model_copy(update={"data": buffer.getvalue()})
-    svg = await logo.to_svg(require_vector=True)
-    assert b"<linearGradient" in svg
-    assert b"<path" in svg
+    svg = await logo.to_svg()
+    assert b"<linearGradient" in svg.data
+    assert b"<path" in svg.data
 
 
 @pytest.mark.parametrize(

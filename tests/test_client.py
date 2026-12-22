@@ -7,6 +7,7 @@ import pytest
 
 from logoify import (
     FetchError,
+    FileCache,
     Format,
     Logoify,
     LogoNotFound,
@@ -53,21 +54,21 @@ class Website:
         (["favicon.ico"], Source.FAVICON, "favicon.ico"),
     ],
 )
-async def test_real_dimensions_and_priority(tmp_path, files, source, name):
-    client = Logoify(cache_dir=tmp_path, fetcher=Website(*files))
+async def test_real_dimensions_and_priority(files, source, name):
+    client = Logoify(fetcher=Website(*files))
     logo = await client.find("example.org")
     assert logo.source == source
     assert logo.data == (FIXTURES / name).read_bytes()
 
 
-async def test_manifest_paths_use_final_page_and_manifest_urls(tmp_path):
-    client = Logoify(cache_dir=tmp_path, fetcher=Website("site.webmanifest", "192.png"))
+async def test_manifest_paths_use_final_page_and_manifest_urls():
+    client = Logoify(fetcher=Website("site.webmanifest", "192.png"))
     logo = await client.find("example.org")
     assert logo.url == "https://cdn.test/company/app/192.png"
 
 
 async def test_too_small_keeps_candidates_and_does_not_reuse_permissive_cache(tmp_path):
-    client = Logoify(cache_dir=tmp_path, fetcher=Website("32.png"))
+    client = Logoify(cache=FileCache(tmp_path), fetcher=Website("32.png"))
     logo = await client.find("example.org")
     assert logo.size == 32
     assert logo.small
@@ -76,8 +77,8 @@ async def test_too_small_keeps_candidates_and_does_not_reuse_permissive_cache(tm
     assert [item.size for item in failure.value.candidates] == [32]
 
 
-async def test_failed_domain_does_not_stop_batch(tmp_path):
-    async with Logoify(cache_dir=tmp_path, fetcher=Website("96.png")) as client:
+async def test_failed_domain_does_not_stop_batch():
+    async with Logoify(fetcher=Website("96.png")) as client:
         results = {
             r.domain: r
             async for r in client.find_many(
@@ -90,24 +91,40 @@ async def test_failed_domain_does_not_stop_batch(tmp_path):
 
 
 async def test_disk_hit_uses_current_renderer(tmp_path):
-    first = Logoify(cache_dir=tmp_path, fetcher=Website("96.png"))
+    first = Logoify(cache=FileCache(tmp_path), fetcher=Website("96.png"))
     await first.find("Example.ORG.")
     offline = Website()
+    custom = (FIXTURES / "64.png").read_bytes()
 
     def render(data: bytes, *, size: int, output: Format) -> bytes:
-        return f"{output}-{size}".encode()
+        assert (size, output) == (144, Format.PNG)
+        return custom
 
-    client = Logoify(cache_dir=tmp_path, fetcher=offline, upscaler=render)
+    client = Logoify(cache=FileCache(tmp_path), fetcher=offline, upscaler=render)
     logo = await client.find("example.org")
     assert offline.calls == []
-    assert await logo.to_png(144) == b"png-144"
+    assert (await logo.to_png(144)).data == custom
+
+
+async def test_without_a_cache_each_lookup_is_fresh_and_nothing_is_written(
+    tmp_path, monkeypatch
+):
+    for variable in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(variable, str(tmp_path))
+    source = Website("96.png")
+    client = Logoify(fetcher=source)
+    await client.find("example.org")
+    calls = len(source.calls)
+    await client.find("example.org")
+    assert len(source.calls) == 2 * calls
+    assert not list(tmp_path.iterdir())
 
 
 async def test_expired_cache_fetches_new_original(tmp_path):
-    first = Logoify(cache_dir=tmp_path, fetcher=Website("96.png"))
+    first = Logoify(cache=FileCache(tmp_path), fetcher=Website("96.png"))
     await first.find("example.org")
     second = Logoify(
-        cache_dir=tmp_path, cache_ttl=timedelta(0), fetcher=Website("180.png")
+        cache=FileCache(tmp_path, ttl=timedelta(0)), fetcher=Website("180.png")
     )
     logo = await second.find("example.org")
     assert logo.size == 180
@@ -115,7 +132,7 @@ async def test_expired_cache_fetches_new_original(tmp_path):
 
 async def test_verified_asset_is_cached_separately_and_pinned(tmp_path):
     source = Website("96.png")
-    client = Logoify(cache_dir=tmp_path, fetcher=source)
+    client = Logoify(cache=FileCache(tmp_path), fetcher=source)
     url = "https://cdn.test/96.png"
     pin = sha256((FIXTURES / "96.png").read_bytes()).hexdigest()
     icon = await client.verified_icon(url, expected_sha256=pin)
@@ -127,9 +144,9 @@ async def test_verified_asset_is_cached_separately_and_pinned(tmp_path):
         await client.verified_icon(url, expected_sha256="0" * 64)
 
 
-async def test_disabled_provider_also_disables_reviewed_urls(tmp_path):
+async def test_disabled_provider_also_disables_reviewed_urls():
     source = Website("96.png")
-    client = Logoify(cache_dir=tmp_path, fetcher=source, allow_external=False)
+    client = Logoify(fetcher=source, allow_external=False)
     with pytest.raises(ValueError, match="disabled"):
         await client.verified_icon("https://cdn.test/96.png", expected_sha256="0" * 64)
     assert not source.calls
