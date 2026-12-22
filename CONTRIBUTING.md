@@ -1,0 +1,99 @@
+# Contributing
+
+## Development
+
+```bash
+uv sync --locked --extra vector
+uv run prek install
+uv run prek run --all-files
+uv run pytest
+uv build
+```
+
+Use the pinned Python 3.13 for development. Smelt requires Python 3.12+.
+The hooks run Ruff, mypy, ty, Pylint and Smelt. Run
+`uv run smelt context logoify/client.py` before editing a module.
+
+Smelt inherits the [House Policy](https://github.com/mathisarends/smelt/tree/v0.31.0/policies).
+Keep the `smelt-cli` pin and the `house-policy` Git tag in `pyproject.toml`
+on the same release. After an upgrade, run `uv lock`, `uv sync --extra vector`
+and `uv run smelt check`.
+
+## Live integration checks
+
+The default test suite uses local fixtures and mock HTTP. Run the separate
+live check with `uv run --extra vector -m scripts.live` for the original
+30 companies. Add `--wide` to include 120 more domains from
+[`scripts/domains.json`](scripts/domains.json), including `vivir.cloud`.
+Both modes bypass cache hits. Add `--no-external` to disable Google S2.
+
+```bash
+uv run --extra vector -m scripts.live --wide
+uv run --extra vector -m scripts.live --wide --baseline .live/wide/results.json
+```
+
+Inspect `contact.png`, `results.json`, `report-icons.zip` and `small-icons.zip`
+under `.live/` or `.live/wide/`. Every domain has a row. The report archive
+includes only rows marked `ok`. Small reserves have their own archive.
+The review list in `scripts/benchmark.py` records
+manual observations from this sample. Recheck it when sites change.
+Logoify itself does not verify brand identity.
+
+The comparison reads the previous report before overwriting it. It exits
+with status 1 for any lost export or downgrade from original SVG to traced
+SVG or PNG, or from traced SVG to PNG. New successes cannot offset losses.
+Use `--require-all` to fail on any gap or pending review. Unexpected errors
+and rendering failures fail the run in all modes.
+
+### Supplemental sources
+
+```bash
+uv run --extra vector -m scripts.live --wide --timeout 45 --supplements --require-coverage
+```
+
+This opt-in check uses the same domains and tries the reviewed URLs in
+[`scripts/supplements.json`](scripts/supplements.json) only for gaps, small
+reserves and flagged results. The list includes official assets, app icons,
+organization avatars, a regional favicon and historical icons. Some entries
+isolate a symbol from the original artwork. The catalog is specific to this
+sample and is never loaded by `Logoify.find`. Normal site lookups are fresh.
+Reviewed files are cached separately and checked against a SHA-256 digest
+on every use. The original outcome remains in the `automatic` field.
+
+Find the complete bundle in `.live/wide/supplemented/all-icons.zip`.
+It separates regular results (`ok`), reviewed alternatives (`verified`),
+older branding (`historical`) and small reserves (`small`). Check the status
+and source in `sources.json` before using a mark. `--require-coverage` fails
+when any domain has no file. `--require-all` still demands regular results.
+The baseline comparison counts only regular results, so a supplement cannot
+hide a regression. The catalog and `--no-external` are mutually exclusive.
+
+On 22 December 2026 the 150-domain sample yielded 133 regular files, 11
+reviewed alternatives, three historical icons and three small reserves with
+the command above. This measures coverage for a fixed set with manual
+supplements. Site availability and branding can change.
+
+### Offline slide audit
+
+After a complete live check, keep its caches and `all-icons.zip` together.
+Replay the same inputs with the original sampling options and
+`--replay-backgrounds`. A missing original fails the run without going online.
+
+```bash
+uv run --extra vector -m scripts.live --wide --supplements --replay-backgrounds
+```
+
+This exports PNG and attempts vector-only SVG for every mark on light
+(`#F2F2F2`) and dark (`#181A20`) slides. It checks that retained exports
+match the default bytes, transparent marks retain alpha and PNG and SVG
+decisions agree. It compares vector availability against the previous
+archive and reports any changes to the default export.
+
+Find `assets.zip` and `results.json` in the sample's `backgrounds/` directory.
+The archive groups the files by slide and original source category.
+The 150-domain replay on 22 December 2026 yielded 150 PNGs and 123 true
+SVGs per slide. On each color, 96 originals already contained transparency,
+four passed the cutout checks, three kept their backgrounds for contrast
+and 47 were left intact because removal was uncertain. The sets differ
+by slide color. These checks cover export behavior. They cannot establish
+brand identity or guarantee the visibility of an already transparent logo.
