@@ -1,14 +1,17 @@
+import socket
 from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import httpx2
 import pytest
 
 from logoify import (
     FetchError,
     FileCache,
     Format,
+    HttpFetcher,
     Logoify,
     LogoNotFound,
     Resource,
@@ -150,3 +153,53 @@ async def test_disabled_provider_also_disables_reviewed_urls():
     with pytest.raises(ValueError, match="disabled"):
         await client.verified_icon("https://cdn.test/96.png", expected_sha256="0" * 64)
     assert not source.calls
+
+
+@pytest.mark.parametrize(
+    ("domain", "hosts"),
+    [
+        ("example.org", ["example.org", "www.example.org"]),
+        ("shop.example.org", ["shop.example.org", "www.shop.example.org"]),
+        ("printer.local", ["printer.local", "www.printer.local"]),
+    ],
+)
+async def test_redirecting_homepage_is_downloaded_once(monkeypatch, domain, hosts):
+    pages = []
+
+    def resolve(host, *args, **kwargs):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+    def respond(request):
+        host = request.headers["host"]
+        if request.url.path == "/icon.svg":
+            return httpx2.Response(200, content=(FIXTURES / "icon.svg").read_bytes())
+        pages.append(host)
+        if host == domain:
+            return httpx2.Response(302, headers={"location": f"https://www.{domain}/"})
+        return httpx2.Response(200, content=b'<link rel="icon" href="/icon.svg">')
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    client = Logoify(fetcher=HttpFetcher(transport=httpx2.MockTransport(respond)))
+    logo = await client.find(domain)
+    assert logo.url == f"https://www.{domain}/icon.svg"
+    assert sorted(pages) == hosts
+
+
+async def test_only_public_two_label_domains_are_guessed(monkeypatch):
+    lookups = []
+
+    def resolve(host, *args, **kwargs):
+        lookups.append(host)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+    def respond(request):
+        return httpx2.Response(200, content=(FIXTURES / "icon.svg").read_bytes())
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    client = Logoify(
+        fetcher=HttpFetcher(transport=httpx2.MockTransport(respond)),
+        allow_external=False,
+    )
+    await client.find("printer.local")
+    await client.find("shop.example.org")
+    assert set(lookups) == {"printer.local", "shop.example.org"}

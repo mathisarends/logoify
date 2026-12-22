@@ -29,7 +29,7 @@ return asset.model_dump(mode="json")
 | `source`, `url` | Where the original was found. |
 | `small` | The original is a low-resolution reserve below 48 px. |
 | `traced` | The SVG is a reconstruction of a raster original. |
-| `has_transparency` | The export has transparent pixels, using a 512 px render for SVG. |
+| `has_transparency` | The export has transparent pixels, using a 128 px render for SVG. |
 | `background_decision`, `background_removed` | Result of `transparent_on`, see below. |
 
 The dump is safe to return from an agent tool because it never carries the
@@ -41,6 +41,19 @@ SVG output always has real vector content. `to_svg` raises `VectorUnavailable`
 if the vector extra is missing or tracing loses too much detail. Use PNG as
 a fallback. Resize the artwork in the slide editor. Check traced contours
 and colors before publishing a large mark.
+
+## Rendering without blocking
+
+`to_png` and `to_svg` render in a separate process. The native renderers hold
+the interpreter lock, so a thread would freeze the event loop for the whole
+render. The first lookup starts one process in the background, so it is usually
+ready when the logo arrives. A second one starts only for exports that
+overlap. Each takes about 30 MB and stays idle until the program exits.
+Scripts need no `if __name__ == "__main__"` guard.
+
+Where no process can start, as in a frozen application, rendering falls back
+to a thread. A custom `upscaler` always runs in a thread. If a render process
+dies, the export raises `RuntimeError` and the next one gets a new process.
 
 ## Command line
 
@@ -98,6 +111,8 @@ slide color.
 ## External fallback and privacy
 
 If the domain fails DNS resolution, Logoify also tries the `www.` host once.
+For a two-label domain the built-in fetcher requests that host right away,
+alongside the bare domain, and uses the response only if the lookup leads there.
 When the site cannot provide a usable icon, Logoify may send the resolved
 hostname to Google's public S2 favicon service. This includes HTTP errors
 and read timeouts. For a failed two-label host such as `example.org` with
@@ -192,7 +207,8 @@ The frozen Pydantic `Logo` contains `data`, `format`, `width`, `height`,
   Treat external SVG as untrusted. Prefer PNG when embedding untrusted content.
 
 The built-in fetcher checks public addresses at every redirect, pins the
-connection to a verified IP and preserves the TLS server name. It limits each
+connection to a verified IP and preserves the TLS server name. Connections are
+reused per host name within one lookup and closed at its end. It limits each
 download to 10 seconds by default, five redirects and 4 MiB including after
 decompression. For slow DNS and redirects use
 `Logoify(fetcher=HttpFetcher(timeout=timedelta(seconds=45)))`. The hard

@@ -80,3 +80,73 @@ async def test_limits_inflated_body(public_dns):
     fetcher = HttpFetcher(transport=httpx2.MockTransport(oversized))
     with pytest.raises(FetchError, match="oversized"):
         await fetcher("https://example.org/")
+
+
+class Server:
+    def __init__(
+        self, redirects: dict[str, str], missing: frozenset[str] = frozenset()
+    ):
+        self.redirects = redirects
+        self.missing = missing
+        self.requests: list[str] = []
+
+    def __call__(self, request):
+        url = f"https://{request.headers['host']}{request.url.path}"
+        self.requests.append(url)
+        if url in self.redirects:
+            return httpx2.Response(302, headers={"location": self.redirects[url]})
+        if url in self.missing:
+            return httpx2.Response(404)
+        return httpx2.Response(200, content=url.encode())
+
+
+async def test_session_resolves_each_host_once(monkeypatch):
+    lookups = []
+
+    def resolve(host, *args, **kwargs):
+        lookups.append(host)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    fetcher = HttpFetcher(transport=httpx2.MockTransport(Server({})))
+    async with fetcher.session() as fetch:
+        for name in ("a.png", "b.png"):
+            await fetch(f"https://example.org/{name}")
+        resource = await fetch("https://cdn.example.org/a.png")
+    assert resource.data == b"https://cdn.example.org/a.png"
+    assert lookups == ["example.org", "cdn.example.org"]
+
+
+async def test_redirect_to_a_prefetched_page_reuses_its_response(public_dns):
+    server = Server({"https://example.org/": "https://www.example.org/"})
+    fetcher = HttpFetcher(transport=httpx2.MockTransport(server))
+    async with fetcher.session() as fetch:
+        fetch.prefetch("https://www.example.org/")
+        page = await fetch("https://example.org/")
+    assert page.url == "https://www.example.org/"
+    assert sorted(server.requests) == [
+        "https://example.org/",
+        "https://www.example.org/",
+    ]
+
+
+async def test_unneeded_prefetch_does_not_change_the_result(public_dns):
+    server = Server({}, missing=frozenset({"https://www.example.org/"}))
+    fetcher = HttpFetcher(transport=httpx2.MockTransport(server))
+    async with fetcher.session() as fetch:
+        fetch.prefetch("https://www.example.org/")
+        page = await fetch("https://example.org/")
+    assert page.url == "https://example.org/"
+
+
+async def test_failed_prefetch_reports_its_status_after_the_redirect(public_dns):
+    server = Server(
+        {"https://example.org/": "https://www.example.org/"},
+        missing=frozenset({"https://www.example.org/"}),
+    )
+    fetcher = HttpFetcher(transport=httpx2.MockTransport(server))
+    async with fetcher.session() as fetch:
+        fetch.prefetch("https://www.example.org/")
+        with pytest.raises(FetchError) as failure:
+            await fetch("https://example.org/")
+    assert failure.value.status_code == 404

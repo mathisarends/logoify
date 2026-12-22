@@ -7,7 +7,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from logoify import Format, Logo, Source, VectorUnavailable
-from logoify.images import inspect_image
+from logoify.images import inspect_image, render
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -81,8 +81,8 @@ async def test_tracing_does_not_fill_small_transparent_corners():
     buffer = BytesIO()
     image.save(buffer, format="PNG")
     logo = original("128.png").model_copy(update={"data": buffer.getvalue()})
-    for render in (logo.to_png, logo.to_svg):
-        result = await render(transparent_on="#F2F2F2")
+    for export in (logo.to_png, logo.to_svg):
+        result = await export(transparent_on="#F2F2F2")
         assert result.has_transparency
         assert result.background_decision == "already_transparent"
 
@@ -116,13 +116,14 @@ async def test_small_flat_icon_gets_scalable_paths_and_keeps_png_limit(filename)
 
 
 @pytest.mark.skipif(find_spec("vtracer") is None, reason="requires vector extra")
-async def test_bad_trace_falls_back_to_lanczos(monkeypatch):
+def test_bad_trace_falls_back_to_lanczos(monkeypatch):
     def wrong_shape(*args):
         return (FIXTURES / "icon.svg").read_text()
 
     monkeypatch.setattr(import_module("vtracer"), "convert_pixels", wrong_shape)
-    png = await original("128.png").to_png(512)
-    with Image.open(BytesIO(png.data)) as image:
+    data = (FIXTURES / "128.png").read_bytes()
+    png = render(data, size=512, output=Format.PNG)
+    with Image.open(BytesIO(png)) as image:
         assert image.getpixel((256, 256)) == (255, 221, 51, 255)
 
 
