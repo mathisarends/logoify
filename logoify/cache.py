@@ -20,6 +20,23 @@ class Cache(Protocol):
         """Store an original without rendering it."""
 
 
+class MemoryCache:
+    def __init__(self, *, max_entries: int = 256):
+        if max_entries < 1:
+            raise ValueError("max_entries must be positive")
+        self._logos: dict[str, Logo] = {}
+        self._max_entries = max_entries
+
+    async def get(self, key: str) -> Logo | None:
+        return self._logos.get(key)
+
+    async def put(self, key: str, logo: Logo) -> None:
+        self._logos[key] = logo
+        if len(self._logos) > self._max_entries:
+            oldest = next(iter(self._logos))
+            del self._logos[oldest]
+
+
 class FileCache:
     def __init__(
         self,

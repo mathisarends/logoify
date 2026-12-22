@@ -3,7 +3,7 @@
 ## Development
 
 ```bash
-uv sync --locked --extra vector
+uv sync --locked --extra vector --extra mcp
 uv run prek install
 uv run prek run --all-files
 uv run pytest
@@ -16,8 +16,8 @@ The hooks run Ruff, mypy, ty, Pylint and Smelt. Run
 
 Smelt inherits the [House Policy](https://github.com/mathisarends/smelt/tree/v0.31.0/policies).
 Keep the `smelt-cli` pin and the `house-policy` Git tag in `pyproject.toml`
-on the same release. After an upgrade, run `uv lock`, `uv sync --extra vector`
-and `uv run smelt check`.
+on the same release. After an upgrade, run `uv lock`,
+`uv sync --extra vector --extra mcp` and `uv run smelt check`.
 
 ## Live integration checks
 

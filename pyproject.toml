@@ -13,6 +13,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+mcp = ["fastmcp>=4.2,<5"]
 vector = ["vtracer>=1,<2"]
 
 [project.urls]
@@ -20,6 +21,7 @@ Repository = "https://github.com/mathisarends/logoify"
 
 [project.scripts]
 logoify = "logoify.cli:main"
+logoify-mcp = "logoify.server:main"
 
 [dependency-groups]
 dev = [

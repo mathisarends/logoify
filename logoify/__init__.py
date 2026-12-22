@@ -1,4 +1,4 @@
-from .cache import Cache, FileCache
+from .cache import Cache, FileCache, MemoryCache
 from .client import Logoify, Result, find_logo
 from .errors import LogoNotFound, SiteUnreachable
 from .fetch import Fetcher, FetchError, HttpFetcher, Resource
@@ -15,6 +15,7 @@ __all__ = [
     "Logo",
     "LogoNotFound",
     "Logoify",
+    "MemoryCache",
     "RenderedLogo",
     "Resource",
     "Result",

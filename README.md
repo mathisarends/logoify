@@ -55,6 +55,24 @@ asset = await logo.to_png(transparent_on="#181A20")
 uv run logoify stripe.com stripe.svg
 ```
 
+**For agents.** The `mcp` extra adds an [MCP](https://modelcontextprotocol.io)
+server. Agents get the logos as images and save files only when they need them.
+
+```json
+{
+  "mcpServers": {
+    "logoify": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "logoify[mcp,vector] @ git+https://github.com/mathisarends/logoify",
+        "logoify-mcp"
+      ]
+    }
+  }
+}
+```
+
 ## Good to know
 
 - `to_svg` raises `VectorUnavailable` when a clean SVG is not possible.
@@ -64,6 +82,6 @@ uv run logoify stripe.com stripe.svg
 - Logos remain the property of their owners. Check their brand guidelines
   before publishing.
 
-Caching, output fields and selection rules are in the
+Caching, output fields, MCP tools and selection rules are in the
 [reference](docs/reference.md). To work on Logoify itself, see
 [contributing](CONTRIBUTING.md).

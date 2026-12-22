@@ -68,6 +68,38 @@ path after rendering succeeds. It writes one JSON object with the absolute
 an existing file untouched. `--size` controls PNG resolution only. Originals
 are cached under `~/.cache/logoify`.
 
+## MCP server
+
+`logoify-mcp` speaks MCP over stdio and needs the `mcp` extra. Both tools take
+1 to 25 bare domains and the optional slide color `transparent_on`.
+
+| Tool | Result |
+| --- | --- |
+| `find_logos` | PNG images in the response, 128 px by default and up to 512 px. Writes no files. |
+| `save_logos` | `<domain>.png` or `<domain>.svg` in an absolute `directory`, with the paths. |
+
+`save_logos` creates a missing directory and replaces files of the same name.
+With `format="svg"` it saves a PNG where no clean vector exists. Check
+`logo.format` or the path. A failed domain never stops the others. It appears
+under `failed` with a reason. SVG content never enters the response, because
+it comes from external sites.
+
+| Option | Effect |
+| --- | --- |
+| `--read-only` | Offers only `find_logos`. |
+| `--cache-dir PATH` | Keeps originals on disk. By default they stay in memory until the server stops. |
+| `--no-external` | Disables the external fallback described below. |
+
+To use a custom cache or fetcher, or to mount the tools in your own FastMCP
+server, build the server in code:
+
+```python
+from logoify import Logoify, MemoryCache
+from logoify.server import create_server
+
+server = create_server(Logoify(cache=MemoryCache()), read_only=True)
+```
+
 ## Slide backgrounds
 
 By default the artwork stays as it is. Pass the actual slide color in `#RRGGBB`
@@ -153,6 +185,9 @@ disk. `FileCache` stores the original bytes and metadata of successful lookups
 under `~/.cache/logoify` or the given directory for 90 days or the given `ttl`.
 Entries are keyed by normalized domain, minimum size and external fallback
 setting. Use `ttl=timedelta(0)` to refresh every entry.
+
+`MemoryCache` keeps the latest 256 originals, or `max_entries`, until the
+program ends.
 
 To keep originals elsewhere, implement async `get` and `put` from the `Cache`
 protocol. A `Logo` survives a round trip through `model_dump_json` and
