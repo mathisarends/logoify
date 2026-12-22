@@ -4,7 +4,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, computed_field
 
-from logoify.images import (
+from .images import (
     Format,
     Upscaler,
     render,

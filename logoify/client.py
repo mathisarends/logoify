@@ -5,11 +5,11 @@ from hashlib import sha256
 from types import TracebackType
 from typing import Self
 
-from logoify.cache import Cache
-from logoify.discovery import discover
-from logoify.fetch import Fetcher, HttpFetcher
-from logoify.images import Upscaler, inspect_image, render
-from logoify.models import Logo, Source
+from .cache import Cache
+from .discovery import discover
+from .fetch import Fetcher, HttpFetcher
+from .images import Upscaler, inspect_image, render
+from .models import Logo, Source
 
 
 @dataclass(frozen=True, slots=True)

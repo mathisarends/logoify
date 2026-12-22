@@ -21,7 +21,8 @@ from logoify import (
     Source,
     VectorUnavailable,
 )
-from scripts.supplements import Supplement, load_supplements
+
+from .supplements import Supplement, load_supplements
 
 _REVIEW = {
     "fitogram.pro": "Casino branding on the current site",

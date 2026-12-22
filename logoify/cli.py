@@ -5,11 +5,11 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from logoify.cache import FileCache
-from logoify.client import Logoify
-from logoify.errors import LogoNotFound, SiteUnreachable
-from logoify.images import VectorUnavailable
-from logoify.models import RenderedLogo
+from .cache import FileCache
+from .client import Logoify
+from .errors import LogoNotFound, SiteUnreachable
+from .images import VectorUnavailable
+from .models import RenderedLogo
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -1,4 +1,4 @@
-from logoify.models import Logo
+from .models import Logo
 
 
 class LogoNotFound(Exception):

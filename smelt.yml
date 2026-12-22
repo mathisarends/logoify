@@ -52,15 +52,7 @@ architecture:
 tests:
   layout: mirror
 
-style:
-  imports: absolute
-
 rules:
   api/excess-package-import-paths: error
   api/missing-facade-export: error
   tests/inline-cleanup: {severity: error, repeated_cleanup: {}}
-
-ignore:
-  - rule: layout/import-style-convention
-    paths: ["**/__init__.py"]
-    reason: Package initializers may re-export sibling modules using relative imports.

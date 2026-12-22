@@ -8,8 +8,9 @@ from itertools import chain
 from pathlib import Path
 
 from logoify import FileCache, HttpFetcher, Logoify
-from scripts.backgrounds import audit
-from scripts.benchmark import regressions, run_sample, sample
+
+from .backgrounds import audit
+from .benchmark import regressions, run_sample, sample
 
 
 async def _main() -> int:
