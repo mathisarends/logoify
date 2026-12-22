@@ -14,7 +14,7 @@ Use the pinned Python 3.13 for development. Smelt requires Python 3.12+.
 The hooks run Ruff, mypy, ty, Pylint and Smelt. Run
 `uv run smelt context logoify/client.py` before editing a module.
 
-Smelt inherits the [House Policy](https://github.com/mathisarends/smelt/tree/v0.31.0/policies).
+Smelt inherits the [House Policy](https://github.com/mathisarends/smelt/tree/v0.32.0/policies).
 Keep the `smelt-cli` pin and the `house-policy` Git tag in `pyproject.toml`
 on the same release. After an upgrade, run `uv lock`, `uv sync --extra vector`
 and `uv run smelt check`.
@@ -55,18 +55,22 @@ This opt-in check uses the same domains and tries the reviewed URLs in
 [`scripts/supplements.json`](scripts/supplements.json) only for gaps, small
 reserves and flagged results. The list includes official assets, app icons,
 organization avatars, a regional favicon and historical icons. Some entries
-isolate a symbol from the original artwork. The catalog is specific to this
-sample and is never loaded by `Logoify.find`. Normal site lookups are fresh.
-Reviewed files are cached separately and checked against a SHA-256 digest
-on every use. The original outcome remains in the `automatic` field.
+isolate a symbol from the original artwork.
 
-Find the complete bundle in `.live/wide/supplemented/all-icons.zip`.
-It separates regular results (`ok`), reviewed alternatives (`verified`),
-older branding (`historical`) and small reserves (`small`). Check the status
-and source in `sources.json` before using a mark. `--require-coverage` fails
-when any domain has no file. `--require-all` still demands regular results.
-The baseline comparison counts only regular results, so a supplement cannot
-hide a regression. The catalog and `--no-external` are mutually exclusive.
+The catalog is specific to this sample and is never loaded by `Logoify.find`.
+Normal site lookups are fresh. Reviewed files are cached separately and checked
+against a SHA-256 digest on every use. The original outcome remains in the
+`automatic` field.
+
+Find the complete bundle in `.live/wide/supplemented/all-icons.zip`. It
+separates regular results (`ok`), reviewed alternatives (`verified`), older
+branding (`historical`) and small reserves (`small`). Check the status and
+source in `sources.json` before using a mark.
+
+`--require-coverage` fails when any domain has no file. `--require-all` still
+demands regular results. The baseline comparison counts only regular results,
+so a supplement cannot hide a regression. The catalog and `--no-external` are
+mutually exclusive.
 
 On 22 December 2026 the 150-domain sample yielded 133 regular files, 11
 reviewed alternatives, three historical icons and three small reserves with
@@ -91,9 +95,14 @@ archive and reports any changes to the default export.
 
 Find `assets.zip` and `results.json` in the sample's `backgrounds/` directory.
 The archive groups the files by slide and original source category.
-The 150-domain replay on 22 December 2026 yielded 150 PNGs and 123 true
-SVGs per slide. On each color, 96 originals already contained transparency,
-four passed the cutout checks, three kept their backgrounds for contrast
-and 47 were left intact because removal was uncertain. The sets differ
-by slide color. These checks cover export behavior. They cannot establish
+
+The 150-domain replay on 22 December 2026 yielded 150 PNGs and 123 true SVGs
+per slide. Each color gave these counts, for different sets of logos:
+
+- 96 originals already contained transparency.
+- Four passed the cutout checks.
+- Three kept their backgrounds for contrast.
+- 47 were left intact because removal was uncertain.
+
+These checks cover export behavior. They cannot establish
 brand identity or guarantee the visibility of an already transparent logo.
