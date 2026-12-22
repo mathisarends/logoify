@@ -73,33 +73,23 @@ are cached under `~/.cache/logoify`.
 ## MCP server
 
 `logoify-mcp` speaks MCP over stdio and needs the `mcp` extra. Both tools take
-1 to 25 bare domains and the optional slide color `transparent_on`.
+1 to 25 bare domains. Failed domains appear under `failed` with a reason.
 
 | Tool | Result |
 | --- | --- |
-| `find_logos` | PNG images in the response, 128 px by default and up to 512 px. Writes no files. |
-| `save_logos` | `<domain>.png` or `<domain>.svg` in an absolute `directory`, with the paths. |
+| `find_logos` | PNG images in the response, up to 512 px. Writes no files. |
+| `save_logos` | `<domain>.png` or `<domain>.svg` in an absolute `directory`. |
 
-`save_logos` creates a missing directory and replaces files of the same name.
-With `format="svg"` it saves a PNG where no clean vector exists. Check
-`logo.format` or the path. A failed domain never stops the others. It appears
-under `failed` with a reason. SVG content never enters the response, because
-it comes from external sites.
+`save_logos` replaces files of the same name. With `format="svg"` it saves a
+PNG where no clean vector exists. `--read-only` removes this tool.
+`--cache-dir PATH` keeps originals on disk instead of in memory.
 
-| Option | Effect |
-| --- | --- |
-| `--read-only` | Offers only `find_logos`. |
-| `--cache-dir PATH` | Keeps originals on disk. By default they stay in memory until the server stops. |
-| `--no-external` | Disables the external fallback described below. |
-
-To use a custom cache or fetcher, or to mount the tools in your own FastMCP
-server, build the server in code:
+Build the server in code to use a custom cache or fetcher:
 
 ```python
-from logoify import Logoify, MemoryCache
 from logoify.server import create_server
 
-server = create_server(Logoify(cache=MemoryCache()), read_only=True)
+server = create_server(Logoify(cache=cache), read_only=True)
 ```
 
 ## Slide backgrounds
