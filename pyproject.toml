@@ -21,7 +21,7 @@ Repository = "https://github.com/mathisarends/logoify"
 
 [project.scripts]
 logoify = "logoify.cli:main"
-logoify-mcp = "logoify.server:main"
+logoify-mcp = "logoify.mcp:main"
 
 [dependency-groups]
 dev = [

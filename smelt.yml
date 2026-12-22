@@ -43,9 +43,9 @@ architecture:
       modules: [logoify.client]
       may_depend_on: [discovery, models, rendering, storage, network]
     agent:
-      modules: [logoify.cli, logoify.server]
+      modules: [logoify.cli, logoify.mcp]
       may_depend_on: [client, models, rendering, storage]
-      third_party: {allow: [fastmcp, pydantic]}
+      third_party: {allow: [fastmcp, mcp, pydantic]}
     api:
       modules: [logoify]
       may_depend_on: [client, models, rendering, storage, network, agent]

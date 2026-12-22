@@ -1,18 +1,16 @@
 import base64
-import sys
-from importlib import import_module
 from io import BytesIO
 from pathlib import Path
 
 import pytest
-from fastmcp import Client, FastMCP
+from fastmcp import Client
 from fastmcp.client.transports import FastMCPTransport
 from fastmcp.exceptions import ToolError
-from mcp.types import ImageContent, TextContent
+from mcp.types import ImageContent, TextContent, ToolAnnotations
 from PIL import Image
 
 from logoify import Logoify, MemoryCache
-from logoify.server import create_server, main
+from logoify.mcp import create_server
 from tests.test_client import Website
 
 
@@ -39,6 +37,20 @@ async def test_found_logos_arrive_as_images_and_leave_no_file(
     with Image.open(BytesIO(base64.b64decode(image.data))) as picture:
         assert picture.size == (128, 128)
     assert names(tmp_path) == []
+
+
+async def test_only_saving_is_announced_as_writing() -> None:
+    async with serve() as agent:
+        hints = {tool.name: tool.annotations for tool in await agent.list_tools()}
+    assert hints["find_logos"] == ToolAnnotations(
+        read_only_hint=True, open_world_hint=True
+    )
+    assert hints["save_logos"] == ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=True,
+        idempotent_hint=True,
+        open_world_hint=True,
+    )
 
 
 async def test_metadata_never_carries_the_image_bytes() -> None:
@@ -125,30 +137,3 @@ async def test_relative_directory_is_rejected() -> None:
             await agent.call_tool(
                 "save_logos", {"domains": ["example.org"], "directory": "logos"}
             )
-
-
-@pytest.mark.parametrize(
-    ("arguments", "offered"),
-    [
-        pytest.param([], ["find_logos", "save_logos"], id="default"),
-        pytest.param(["--read-only"], ["find_logos"], id="read-only"),
-    ],
-)
-async def test_command_offers_writing_only_when_allowed(
-    monkeypatch: pytest.MonkeyPatch, arguments: list[str], offered: list[str]
-) -> None:
-    started: list[FastMCP] = []
-    monkeypatch.setattr(FastMCP, "run", lambda server, **_: started.append(server))
-    main(arguments)
-    async with Client(started[0]) as agent:
-        tools = await agent.list_tools()
-    assert [tool.name for tool in tools] == offered
-
-
-def test_missing_extra_names_the_package_to_install(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setitem(sys.modules, "fastmcp", None)
-    monkeypatch.delitem(sys.modules, "logoify.server")
-    with pytest.raises(ImportError, match=r"logoify\[mcp\]"):
-        import_module("logoify.server")

@@ -87,7 +87,7 @@ PNG where no clean vector exists. `--read-only` removes this tool.
 Build the server in code to use a custom cache or fetcher:
 
 ```python
-from logoify.server import create_server
+from logoify.mcp import create_server
 
 server = create_server(Logoify(cache=cache), read_only=True)
 ```
