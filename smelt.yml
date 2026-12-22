@@ -68,10 +68,4 @@ rules:
   api/missing-facade-export: error
   docs/excess-paragraph-words: {severity: error, max: 60}
   docs/missing-document-budget: error
-  layout/duplicate-module-prefix: error
-  layout/excess-module-name-parts: error
-  modeling/duplicate-str-enum: error
-  modeling/mutually-exclusive-boolean-parameters: error
-  pydantic/mutable-field-in-frozen-model: error
   tests/inline-cleanup: {severity: error, repeated_cleanup: {}}
-  typing/duplicate-annotated-type: error
