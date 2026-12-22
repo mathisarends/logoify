@@ -1,15 +1,13 @@
 from importlib import import_module
 from importlib.util import find_spec
 from io import BytesIO
-from pathlib import Path
 
 import pytest
 from PIL import Image, ImageDraw
 
-from logoify import Format, Logo, Source, VectorUnavailable
+from logoify import Format, VectorUnavailable
 from logoify.images import inspect_image, render
-
-FIXTURES = Path(__file__).parent / "fixtures"
+from tests.logos import FIXTURES, original
 
 
 @pytest.mark.parametrize("kind", [Format.JPEG, Format.GIF, Format.AVIF])
@@ -19,19 +17,6 @@ def test_identify_icon_formats_by_content(kind):
     info = inspect_image(buffer.getvalue())
     assert info.format == kind
     assert info.width == 96
-
-
-def original(name: str) -> Logo:
-    data = (FIXTURES / name).read_bytes()
-    info = inspect_image(data)
-    return Logo(
-        data=data,
-        format=info.format,
-        width=info.width,
-        height=info.height,
-        source=Source.ICON,
-        url="https://example.org/" + name,
-    )
 
 
 async def test_svg_renders_at_requested_size_and_keeps_source():

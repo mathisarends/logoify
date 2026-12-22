@@ -11,7 +11,7 @@ from PIL import Image
 
 from logoify import Logoify, MemoryCache
 from logoify.mcp import create_server
-from tests.test_client import Website
+from tests.website import Website
 
 
 def names(directory: Path) -> list[str]:

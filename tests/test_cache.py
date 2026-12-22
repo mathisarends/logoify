@@ -1,7 +1,7 @@
 import pytest
 
 from logoify import MemoryCache
-from tests.test_images import original
+from tests.logos import original
 
 
 async def test_memory_cache_drops_the_oldest_original_when_full() -> None:

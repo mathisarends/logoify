@@ -6,7 +6,7 @@ import pytest
 from logoify import FetchError, FileCache, Logoify, Resource
 from scripts.backgrounds import audit
 from scripts.benchmark import run_sample
-from tests.test_background import vector_logo
+from tests.logos import vector_logo
 
 
 async def test_slide_exports_replay_originals_offline_and_preserve_sources(tmp_path):
