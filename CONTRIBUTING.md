@@ -19,6 +19,17 @@ Keep the `smelt-cli` pin and the `house-policy` Git tag in `pyproject.toml`
 on the same release. After an upgrade, run `uv lock`,
 `uv sync --extra vector --extra mcp` and `uv run smelt check`.
 
+## Releases
+
+Before the first release, register a [pending PyPI publisher](https://pypi.org/manage/account/publishing/)
+for project `logoify`, GitHub repository `mathisarends/logoify`, workflow
+`release.yml` and environment `pypi`. Restrict that GitHub environment to
+release tags.
+
+Push a stable tag such as `v0.1.0` on the reviewed main commit. The workflow
+checks the version against `pyproject.toml`, runs CI and uploads the tested
+wheel and source archive to PyPI and then GitHub Releases.
+
 ## Live integration checks
 
 The default test suite uses local fixtures and mock HTTP. Run the separate

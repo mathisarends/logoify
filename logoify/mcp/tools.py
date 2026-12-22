@@ -10,6 +10,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from logoify.client import Logoify, normalize_domain
+from logoify.files import write_atomic
 from logoify.images import VectorUnavailable
 from logoify.models import Logo, RenderedLogo
 
@@ -102,7 +103,7 @@ class LogoTools:
             else:
                 asset = await logo.to_png(size, transparent_on=transparent_on)
             path = directory / f"{normalize_domain(domain)}.{asset.format}"
-            await asyncio.to_thread(path.write_bytes, asset.data)
+            await asyncio.to_thread(write_atomic, path, asset.data)
             return SavedLogo(domain=domain, logo=asset, path=path)
 
         saved, failed = await for_each(domains, save)

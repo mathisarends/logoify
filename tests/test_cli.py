@@ -1,10 +1,11 @@
 import asyncio
 import json
+from pathlib import Path
 
 import pytest
 from PIL import Image
 
-from logoify import FileCache, Logoify
+from logoify import FileCache, Logo, Logoify
 from logoify.cli import main
 from tests.test_client import Website
 
@@ -41,6 +42,42 @@ def test_missing_vector_does_not_replace_an_existing_file(tmp_path, cached, caps
     assert main(["example.org", str(path)]) == 1
     assert json.loads(capsys.readouterr().err)["error"] == "VectorUnavailable"
     assert path.read_bytes() == b"original"
+
+
+def test_failed_replace_leaves_only_the_original(tmp_path, cached, capsys, monkeypatch):
+    cached("96.png")
+    directory = tmp_path / "report"
+    directory.mkdir()
+    path = directory / "existing.png"
+    path.write_bytes(b"original")
+
+    def reject(source: Path, target: Path) -> None:
+        assert source.parent == directory
+        assert source.read_bytes().startswith(b"\x89PNG")
+        assert target == path
+        raise PermissionError("File in use")
+
+    monkeypatch.setattr(Path, "replace", reject)
+    assert main(["example.org", str(path)]) == 1
+    assert json.loads(capsys.readouterr().err)["error"] == "PermissionError"
+    assert path.read_bytes() == b"original"
+    assert list(directory.iterdir()) == [path]
+
+
+def test_renderer_failure_returns_json(tmp_path, cached, capsys, monkeypatch):
+    cached("96.png")
+    path = tmp_path / "logo.png"
+
+    async def fail(logo: Logo, size: int, *, transparent_on: str | None) -> None:
+        raise RuntimeError("Render process stopped")
+
+    monkeypatch.setattr(Logo, "to_png", fail)
+    assert main(["example.org", str(path)]) == 1
+    assert json.loads(capsys.readouterr().err) == {
+        "error": "RuntimeError",
+        "message": "Render process stopped",
+    }
+    assert not path.exists()
 
 
 def test_unknown_extension_is_rejected(tmp_path, capsys):

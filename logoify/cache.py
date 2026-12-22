@@ -3,10 +3,10 @@ from contextlib import suppress
 from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from time import time
 from typing import Protocol
 
+from .files import write_atomic
 from .models import Logo
 
 
@@ -69,12 +69,4 @@ class FileCache:
         return None
 
     def _write(self, path: Path, logo: Logo) -> None:
-        self._directory.mkdir(exist_ok=True, parents=True)
-        with NamedTemporaryFile(dir=self._directory, delete=False) as handle:
-            temp = Path(handle.name)
-            try:
-                handle.write(logo.model_dump_json().encode())
-                handle.close()
-                temp.replace(path)
-            finally:
-                temp.unlink(missing_ok=True)
+        write_atomic(path, logo.model_dump_json().encode())

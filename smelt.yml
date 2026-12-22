@@ -33,7 +33,7 @@ architecture:
       may_depend_on: [models]
       third_party: {allow: [httpx2]}
     storage:
-      modules: [logoify.cache]
+      modules: [logoify.cache, logoify.files]
       may_depend_on: [models]
     discovery:
       modules: [logoify.discovery, logoify.markup]

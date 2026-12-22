@@ -4,16 +4,17 @@
 gives you a clean PNG or SVG for reports, slides and dashboards. No API key,
 no browser.
 
-![60 logos found by Logoify, each labeled with the domain it came from](docs/logo-wall.png)
+![60 logos found by Logoify, each labeled with the domain it came from](https://raw.githubusercontent.com/mathisarends/logoify/main/docs/logo-wall.png)
 
 Every logo above was found from nothing but the domain below it.
 
 ## Install
 
 ```bash
-uv add "logoify[vector] @ git+https://github.com/mathisarends/logoify"
+uv add "logoify[vector]"
 ```
 
+Requires Python 3.12 or newer. With pip, run `python -m pip install "logoify[vector]"`.
 The `vector` extra turns pixel icons into SVGs. Leave it out if PNG is enough.
 
 ## Usage
@@ -26,7 +27,7 @@ logo = await find_logo("github.com")
 png = await logo.to_png(size=512)
 svg = await logo.to_svg()
 
-png.data        # bytes, ready for a file, a bucket or an HTTP response
+png.data  # bytes, ready for a file, a bucket or an HTTP response
 png.media_type  # "image/png"
 ```
 
@@ -65,7 +66,7 @@ server. Agents get the logos as images and save files only when they need them.
       "command": "uvx",
       "args": [
         "--from",
-        "logoify[mcp,vector] @ git+https://github.com/mathisarends/logoify",
+        "logoify[mcp,vector]",
         "logoify-mcp"
       ]
     }
@@ -83,5 +84,8 @@ server. Agents get the logos as images and save files only when they need them.
   before publishing.
 
 Caching, output fields, MCP tools and selection rules are in the
-[reference](docs/reference.md). To work on Logoify itself, see
-[contributing](CONTRIBUTING.md).
+[reference](https://github.com/mathisarends/logoify/blob/main/docs/reference.md).
+To work on Logoify itself, see
+[contributing](https://github.com/mathisarends/logoify/blob/main/CONTRIBUTING.md).
+
+Logoify is distributed under the [MIT License](https://github.com/mathisarends/logoify/blob/main/LICENSE).
