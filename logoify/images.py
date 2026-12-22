@@ -5,9 +5,9 @@ from typing import Protocol
 
 from PIL import IcoImagePlugin, Image, ImageChops, ImageOps, ImageStat
 
-from logoify.background import matches_cutout, remove_background
-from logoify.svg import inspect_svg, render_svg
-from logoify.vector import trace
+from .background import matches_cutout, remove_background
+from .svg import inspect_svg, render_svg
+from .vector import trace
 
 
 class Format(StrEnum):

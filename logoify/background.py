@@ -6,7 +6,7 @@ from xml.etree import ElementTree
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
-from logoify.svg import inspect_svg, render_svg
+from .svg import inspect_svg, render_svg
 
 _SVG = "http://www.w3.org/2000/svg"
 _NAMESPACE = "{" + _SVG + "}"

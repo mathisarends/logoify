@@ -7,7 +7,7 @@ from tempfile import NamedTemporaryFile
 from time import time
 from typing import Protocol
 
-from logoify.models import Logo
+from .models import Logo
 
 
 class Cache(Protocol):

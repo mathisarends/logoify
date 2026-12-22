@@ -5,8 +5,8 @@ from urllib.parse import parse_qsl, urldefrag, urlencode, urljoin, urlsplit
 
 from selectolax.lexbor import LexborHTMLParser
 
-from logoify.fetch import Resource
-from logoify.models import Source
+from .fetch import Resource
+from .models import Source
 
 _MAX_LINKS = 24
 

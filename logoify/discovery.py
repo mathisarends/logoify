@@ -4,10 +4,10 @@ from collections.abc import Iterable
 from typing import NamedTuple
 from urllib.parse import urljoin, urlsplit
 
-from logoify.errors import LogoNotFound, SiteUnreachable
-from logoify.fetch import Fetcher, FetchError, Resource
-from logoify.images import Format, inspect_image, matches_icon
-from logoify.markup import (
+from .errors import LogoNotFound, SiteUnreachable
+from .fetch import Fetcher, FetchError, Resource
+from .images import Format, inspect_image, matches_icon
+from .markup import (
     Link,
     alternative_links,
     manifest_links,
@@ -16,7 +16,7 @@ from logoify.markup import (
     play_icon,
     related_site,
 )
-from logoify.models import SMALL_LIMIT, Logo, Source
+from .models import SMALL_LIMIT, Logo, Source
 
 _PARALLEL_ICONS = 4
 _PREFERRED_SIZE = 64

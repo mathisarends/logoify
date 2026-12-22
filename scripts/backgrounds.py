@@ -14,7 +14,8 @@ from logoify import (
     Resource,
     VectorUnavailable,
 )
-from scripts.supplements import load_supplements
+
+from .supplements import load_supplements
 
 _SLIDES = {"light": "#F2F2F2", "dark": "#181A20"}
 

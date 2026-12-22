@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
-from logoify.svg import render_svg
+from .svg import render_svg
 
 _tracer = None
 if find_spec("vtracer"):
