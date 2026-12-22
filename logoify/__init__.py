@@ -2,12 +2,10 @@ from .cache import Cache, FileCache
 from .client import Logoify, Result, find_logo
 from .errors import LogoNotFound, SiteUnreachable
 from .fetch import Fetcher, FetchError, HttpFetcher, Resource
-from .images import Format, Upscaler
-from .models import Background, Logo, RenderedLogo, Source
-from .tool import SavedLogo, SavedVector, save_logo
+from .images import Format, Upscaler, VectorUnavailable
+from .models import Logo, RenderedLogo, Source
 
 __all__ = [
-    "Background",
     "Cache",
     "FetchError",
     "Fetcher",
@@ -20,11 +18,9 @@ __all__ = [
     "RenderedLogo",
     "Resource",
     "Result",
-    "SavedLogo",
-    "SavedVector",
     "SiteUnreachable",
     "Source",
     "Upscaler",
+    "VectorUnavailable",
     "find_logo",
-    "save_logo",
 ]

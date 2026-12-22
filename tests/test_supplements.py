@@ -17,9 +17,9 @@ def test_historical_icons_are_labeled_separately():
     }
 
 
-async def test_reviewed_raster_region_drops_wordmark(tmp_path):
+async def test_reviewed_raster_region_drops_wordmark():
     data = (FIXTURES / "96.png").read_bytes()
-    client = Logoify(cache_dir=tmp_path, fetcher=Website("96.png"))
+    client = Logoify(fetcher=Website("96.png"))
     entry = Supplement(
         url="https://cdn.test/96.png",
         sha256=sha256(data).hexdigest(),
@@ -33,13 +33,13 @@ async def test_reviewed_raster_region_drops_wordmark(tmp_path):
     assert logo.height == 64
 
 
-async def test_reviewed_svg_uses_only_selected_paths(tmp_path):
+async def test_reviewed_svg_uses_only_selected_paths():
     data = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 40"><path d="M0 0H44V36H0ZM50 0H90V40H50Z"/></svg>'
 
     async def fetch(url: str) -> Resource:
         return Resource(url, data)
 
-    client = Logoify(fetcher=fetch, cache_dir=tmp_path)
+    client = Logoify(fetcher=fetch)
     entry = Supplement(
         url="https://cdn.test/brand.svg",
         sha256=sha256(data).hexdigest(),
@@ -50,6 +50,6 @@ async def test_reviewed_svg_uses_only_selected_paths(tmp_path):
         view_box="50 0 40 40",
     )
     logo = await entry.load(client)
-    svg = await logo.to_svg(require_vector=True)
-    assert b"M50 0H90" in svg
-    assert b"M0 0H44" not in svg
+    svg = await logo.to_svg()
+    assert b"M50 0H90" in svg.data
+    assert b"M0 0H44" not in svg.data

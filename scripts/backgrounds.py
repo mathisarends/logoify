@@ -6,7 +6,14 @@ from datetime import timedelta
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from logoify import Logo, Logoify, RenderedLogo, Resource
+from logoify import (
+    FileCache,
+    Logo,
+    Logoify,
+    RenderedLogo,
+    Resource,
+    VectorUnavailable,
+)
 from scripts.supplements import load_supplements
 
 _SLIDES = {"light": "#F2F2F2", "dark": "#181A20"}
@@ -18,14 +25,12 @@ async def audit(
     output = directory / "backgrounds"
     output.mkdir(exist_ok=True)
     client = Logoify(
-        cache_dir=directory / "cache",
+        cache=FileCache(directory / "cache", ttl=timedelta.max),
         allow_external=allow_external,
-        cache_ttl=timedelta.max,
         fetcher=_offline,
     )
     reviewed = Logoify(
-        cache_dir=directory / "verified-cache",
-        cache_ttl=timedelta.max,
+        cache=FileCache(directory / "verified-cache", ttl=timedelta.max),
         fetcher=_offline,
     )
     catalog = load_supplements()
@@ -63,20 +68,18 @@ async def _check(
     domain = row["domain"]
     records = []
     png = await logo.to_png()
-    expected = (
-        await logo.to_svg(require_vector=True) if row["file"].endswith(".svg") else png
-    )
-    if baseline != expected:
+    default = await logo.to_svg() if row["file"].endswith(".svg") else png
+    if baseline != default.data:
         sys.stdout.write(f"{domain} default export differs from archive\n")
     for slide, color in _SLIDES.items():
-        raster = await logo.render_for_report(background="auto", on_color=color)
+        raster = await logo.to_png(transparent_on=color)
         vector = await _vector(logo, color)
         if (vector is not None) != row["file"].endswith(".svg"):
             raise ValueError(f"{domain}: changed vector availability")
-        if not raster.background_removed and raster.data != png:
+        if not raster.background_removed and raster.data != png.data:
             raise ValueError(f"{domain}: unexpected PNG change")
         selected = vector or raster
-        if not selected.background_removed and selected.data != expected:
+        if not selected.background_removed and selected.data != default.data:
             raise ValueError(f"{domain}: changed retained asset")
         records.append(_record(row, slide, raster=raster, vector=vector))
         await asyncio.to_thread(
@@ -91,12 +94,8 @@ async def _offline(url: str) -> Resource:
 
 async def _vector(logo: Logo, color: str) -> RenderedLogo | None:
     try:
-        return await logo.render_for_report(
-            background="auto", on_color=color, vector=True
-        )
-    except ValueError as exc:
-        if "No faithful vector" not in str(exc):
-            raise
+        return await logo.to_svg(transparent_on=color)
+    except VectorUnavailable:
         return None
 
 

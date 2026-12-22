@@ -1,13 +1,11 @@
 import asyncio
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass
-from datetime import timedelta
 from hashlib import sha256
-from pathlib import Path
 from types import TracebackType
 from typing import Self
 
-from logoify.cache import Cache, FileCache
+from logoify.cache import Cache
 from logoify.discovery import discover
 from logoify.fetch import Fetcher, HttpFetcher
 from logoify.images import Upscaler, inspect_image, render
@@ -32,14 +30,12 @@ class Logoify:
     def __init__(
         self,
         *,
-        cache_dir: str | Path | None = None,
-        cache_ttl: timedelta = timedelta(days=90),
         fetcher: Fetcher | None = None,
         cache: Cache | None = None,
         upscaler: Upscaler = render,
         allow_external: bool = True,
     ):
-        self._cache = FileCache(cache_dir, ttl=cache_ttl) if cache is None else cache
+        self._cache = cache
         self._fetch = HttpFetcher() if fetcher is None else fetcher
         self._upscaler = upscaler
         self._allow_external = allow_external
@@ -99,19 +95,19 @@ class Logoify:
         if min_size is not None and min_size < 1:
             raise ValueError("min_size must be positive")
         key = f"v3:{domain}:{min_size}:{self._allow_external}"
-        logo = await self._cache.get(key)
+        logo = await self._cached(key)
         if logo is None:
             logo = await discover(
                 domain, self._fetch, min_size, allow_external=self._allow_external
             )
-            await self._cache.put(key, logo)
+            await self._remember(key, logo)
         return logo.with_upscaler(self._upscaler)
 
     async def verified_icon(self, url: str, *, expected_sha256: str) -> Logo:
         if not self._allow_external:
             raise ValueError("External supplements are disabled")
         key = f"verified:{expected_sha256}:{url}"
-        cached = await self._cache.get(key)
+        cached = await self._cached(key)
         if cached is not None:
             checksum = await asyncio.to_thread(sha256, cached.data)
             if checksum.hexdigest() == expected_sha256:
@@ -129,8 +125,15 @@ class Logoify:
             source=Source.VERIFIED,
             url=resource.url,
         )
-        await self._cache.put(key, logo)
+        await self._remember(key, logo)
         return logo.with_upscaler(self._upscaler)
+
+    async def _cached(self, key: str) -> Logo | None:
+        return None if self._cache is None else await self._cache.get(key)
+
+    async def _remember(self, key: str, logo: Logo) -> None:
+        if self._cache is not None:
+            await self._cache.put(key, logo)
 
 
 def _normalize(domain: str) -> str:

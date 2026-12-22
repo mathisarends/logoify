@@ -43,9 +43,8 @@ architecture:
       modules: [logoify.client]
       may_depend_on: [discovery, models, rendering, storage, network]
     agent:
-      modules: [logoify.cli, logoify.tool]
-      may_depend_on: [client, models]
-      third_party: {allow: [pydantic]}
+      modules: [logoify.cli]
+      may_depend_on: [client, models, rendering, storage]
     api:
       modules: [logoify]
       may_depend_on: [client, models, rendering, storage, network, agent]

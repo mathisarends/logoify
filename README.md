@@ -11,65 +11,83 @@ uv add /path/to/logoify
 In an async function, use the short form for a single site.
 
 ```python
+from pathlib import Path
+
 from logoify import find_logo
 
 logo = await find_logo("viadee.de")
-await logo.save("viadee.png", size=512)
+asset = await logo.to_png(size=512)
+Path("viadee.png").write_bytes(asset.data)
 ```
 
-## Report tool
+## Assets in memory
 
-Use the async function directly in an agent or invoke the equivalent command.
-Both create missing parent directories and overwrite the supplied PNG or SVG
-path after rendering succeeds. Choose the destination in the report workspace.
+`to_png` and `to_svg` return a frozen `RenderedLogo`. It holds the bytes and
+everything known about them. The library never picks a destination, so pass
+`asset.data` to a file, an object store, a database or an HTTP response.
 
 ```python
-from logoify import save_logo
+from logoify import Logoify, VectorUnavailable
 
-saved = await save_logo("viadee.de", "report/viadee.png", size=512)
-metadata = saved.model_dump(mode="json")
+logo = await Logoify().find("adidas.com")
+try:
+    asset = await logo.to_svg()
+except VectorUnavailable:
+    asset = await logo.to_png(size=512)
+
+await workspace.write_bytes(path, asset.data)
+return asset.model_dump(mode="json")
 ```
+
+| Field | Meaning |
+| --- | --- |
+| `data` | PNG or SVG bytes. Left out of `model_dump` and `repr`. |
+| `format`, `media_type` | `png` with `image/png` or `svg` with `image/svg+xml`. |
+| `width`, `height`, `size` | Actual dimensions. `size` is the shorter side. |
+| `source`, `url` | Where the original was found. |
+| `small` | The original is a low-resolution reserve below 48 px. |
+| `traced` | The SVG is a reconstruction of a raster original. |
+| `has_transparency` | The export has transparent pixels, using a 512 px render for SVG. |
+| `background_decision`, `background_removed` | Result of `transparent_on`, see below. |
+
+The dump is safe to return from an agent tool because it never carries the
+bytes. Treat `small: true` as a low-resolution reserve even when the source
+can be traced. It needs a visual check before publication. A 96 px original
+yields a 192 px PNG even when the requested size is 512.
+
+SVG output always has real vector content. `to_svg` raises `VectorUnavailable`
+if the vector extra is missing or tracing loses too much detail. Use PNG as
+a fallback. Resize the artwork in the slide editor. Check traced contours
+and colors before publishing a large mark.
+
+## Command line
 
 ```bash
 uv run logoify viadee.de report/viadee.png --size 512 --min-size 64
 uv run --extra vector logoify adidas.com report/adidas.svg
 ```
 
-The CLI writes one JSON object with the absolute `path`, actual pixel `size`,
-`source`, final asset `url` and a `small` flag. Lookup failures produce JSON
-on stderr and exit 1. Treat `small: true` as a low-resolution reserve even
-when the source can be traced. It needs a visual check before publication.
-A 96 px original yields a 192 px PNG even when the requested size is 512.
-
-For a title slide, use `await save_logo("adidas.com", "report/adidas.svg")`.
-The report tool requires real vector content for SVG output. It returns a
-`SavedVector` whose `traced` flag distinguishes a reconstruction from an
-original SVG. Here `size` is the shorter intrinsic side. Resize the artwork
-in the slide editor. The `--size` option controls PNG resolution.
-If the vector extra is missing or tracing loses too much detail, the tool
-raises `ValueError` and leaves any existing SVG untouched. Use PNG as a
-fallback. Check traced contours and colors before publishing a large mark.
+The command creates missing parent directories and overwrites the PNG or SVG
+path after rendering succeeds. It writes one JSON object with the absolute
+`path` and the fields above. Failures produce JSON on stderr, exit 1 and leave
+an existing file untouched. `--size` controls PNG resolution only. Originals
+are cached under `~/.cache/logoify`.
 
 ## Slide backgrounds
 
-The default `background="keep"` preserves the artwork. Use `background="auto"`
-and the actual slide color in `#RRGGBB` format to request a transparent mark.
-The color is used for testing only. It never becomes part of the output.
+By default the artwork stays as it is. Pass the actual slide color in `#RRGGBB`
+format as `transparent_on` to request a transparent mark. The color is used
+for testing only. It never becomes part of the output.
 
 ```python
 logo = await find_logo("mercedes-benz.com")
-await logo.save("light.svg", background="auto", on_color="#F2F2F2")
-await logo.save("dark.png", background="auto", on_color="#181A20")
+light = await logo.to_svg(transparent_on="#F2F2F2")
+dark = await logo.to_png(transparent_on="#181A20")
 ```
 
 ```bash
-uv run --extra vector logoify mercedes-benz.com dark.svg --background auto --on-color "#181A20"
+uv run --extra vector logoify mercedes-benz.com dark.svg --transparent-on "#181A20"
 ```
-
-`to_png`, `to_svg`, `save` and `save_logo` accept both options. For a strict
-vector export in memory, use `await logo.render_for_report(vector=True,
-background="auto", on_color="#181A20")`. It returns bytes in `data` plus the
-same background metadata as the CLI and `save_logo`.
 
 The automatic path looks for a uniform black or white border and a single
 flat foreground. It recovers opacity at antialiased edges and clears matching
@@ -79,14 +97,12 @@ foreground against the slide at a minimum contrast ratio of 3:1 and compares
 the rendered contours and colors. Complex artwork stays intact. A white ring
 on black keeps its background on a light slide and can lose it on a dark one.
 
-`has_transparency` describes the exported file, using a 512 px render for SVG.
 `background_removed` reports a successful cutout. `background_decision` gives
 the reason for each result.
 
 | Decision | Meaning |
 | --- | --- |
-| `kept` | Automatic removal was disabled. |
-| `missing_target` | No slide color was supplied. |
+| `kept` | No slide color was supplied. |
 | `already_transparent` | The original contains alpha. No cutout was attempted. |
 | `ambiguous_background` | The background, contour or export could not be verified. |
 | `insufficient_contrast` | The foreground would blend into the slide. |
@@ -94,7 +110,7 @@ the reason for each result.
 
 Review existing transparent logos against your slide as well. A black mark
 can be hard to see on a dark slide. Logoify leaves its colors unchanged.
-The cache always contains the original, so a second export can use another
+A `Logo` always holds the original, so a second export can use another
 slide color.
 
 ## External fallback and privacy
@@ -110,18 +126,17 @@ addresses and connection errors. It never uses a browser.
 
 Use `Logoify(allow_external=False)`, `find_logo(domain, allow_external=False)`
 or CLI `--no-external` to disable S2, Play Store and unlinked app probes.
-Pass the configured client
-to `save_logo(..., client=client)` to do the same in an agent. The site may
-still reference its own CDN or redirect to another host.
+The site may still reference its own CDN or redirect to another host.
 
-## Batches and storage
+## Batches and caching
 
 ```python
 from datetime import timedelta
-from logoify import Logoify
+from logoify import FileCache, Logoify
 
 domains = ["viadee.de", "github.com", "example.org"]
-async with Logoify(cache_dir=".logos", cache_ttl=timedelta(days=90)) as client:
+cache = FileCache(".logos", ttl=timedelta(days=30))
+async with Logoify(cache=cache) as client:
     async for result in client.find_many(domains, concurrency=10):
         if result.logo is None:
             print(result.domain, result.error)
@@ -136,13 +151,18 @@ homepage fetch failure or `LogoNotFound` if no eligible asset remains.
 Supply bare domains. Name resolution from company names, browser rendering,
 header logos and image search are outside the scope of this library.
 
-Successful lookups cache the original bytes and metadata for 90 days under
-`~/.cache/logoify`, keyed by normalized domain, minimum size and external
-fallback setting. Set
-`cache_ttl=timedelta(0)` to force a fresh lookup. The constructor also accepts
-custom `fetcher`, `cache` and `upscaler` implementations. The callable fetcher
+Without a `cache` every lookup goes to the network and nothing touches the
+disk. `FileCache` stores the original bytes and metadata of successful lookups
+under `~/.cache/logoify` or the given directory for 90 days or the given `ttl`.
+Entries are keyed by normalized domain, minimum size and external fallback
+setting. Use `ttl=timedelta(0)` to refresh every entry.
+
+To keep originals elsewhere, implement async `get` and `put` from the `Cache`
+protocol. A `Logo` survives a round trip through `model_dump_json` and
+`Logo.model_validate_json`, so a text column is enough. The constructor also
+accepts custom `fetcher` and `upscaler` implementations. The callable fetcher
 owns URL validation and download limits. The callable upscaler runs in a worker
-thread. A cache implements async `get` and `put`.
+thread and raises `VectorUnavailable` if it cannot produce an SVG.
 
 ## Selection and output
 
@@ -176,7 +196,7 @@ Any explicit minimum applies to all raster sources. SVGs scale freely.
 The frozen Pydantic `Logo` contains `data`, `format`, `width`, `height`,
 `source` and `url`. Its `size` property is the shorter side.
 
-- `await logo.to_png(size=512)` returns PNG bytes. Output is square, up to 4096 px.
+- `await logo.to_png(size=512)` renders a square PNG, up to 4096 px.
   Raster originals below 128 px enlarge at most 2×.
 - Install the `vector` extra for tracing. PNG enlargement attempts tracing
   for flat originals from 128 through 1024 px. Smaller images always keep
@@ -186,8 +206,7 @@ The frozen Pydantic `Logo` contains `data`, `format`, `width`, `height`,
   paths back for a pixel comparison including alpha. A simple vertical
   gradient on a solid background can be reconstructed for SVG output.
 - `await logo.to_svg()` returns the original SVG or a verified trace. When
-  neither is available, the SVG embeds a PNG. Pass `require_vector=True`
-  to reject that fallback. `logo.save` selects SVG only for a `.svg` extension.
+  neither is available, it raises `VectorUnavailable`.
   Treat external SVG as untrusted. Prefer PNG when embedding untrusted content.
 
 The built-in fetcher checks public addresses at every redirect, pins the
