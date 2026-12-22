@@ -3,7 +3,7 @@ from pathlib import Path
 
 from logoify import Logoify, Resource
 from scripts.supplements import Supplement, load_supplements
-from tests.test_client import Website
+from tests.website import Website
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

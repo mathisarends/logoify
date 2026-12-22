@@ -7,7 +7,7 @@ from PIL import Image
 
 from logoify import FileCache, Logo, Logoify
 from logoify.cli import main
-from tests.test_client import Website
+from tests.website import Website
 
 
 @pytest.fixture

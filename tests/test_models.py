@@ -3,8 +3,7 @@ from importlib.util import find_spec
 import pytest
 
 from logoify import Format, Source
-from tests.test_background import vector_logo
-from tests.test_images import original
+from tests.logos import original, vector_logo
 
 
 async def test_metadata_describes_the_capped_png_and_never_carries_its_bytes():

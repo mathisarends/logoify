@@ -5,6 +5,7 @@ import pytest
 from PIL import Image, ImageChops, ImageDraw
 
 from logoify import Format, Logo, Source, VectorUnavailable
+from tests.logos import vector_logo
 
 
 def raster(image: Image.Image) -> Logo:
@@ -27,23 +28,6 @@ def ring() -> Image.Image:
     draw.rectangle((45, 28, 50, 67), fill="white")
     image.putpixel((44, 36), (128, 128, 128, 255))
     return image
-
-
-def vector_logo(extra: str = "") -> Logo:
-    data = (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">'
-        '<rect width="100%" height="100%" fill="black"/>'
-        '<circle cx="48" cy="48" r="36" fill="none" stroke="white" stroke-width="8"/>'
-        f"{extra}</svg>"
-    )
-    return Logo(
-        data=data.encode(),
-        format=Format.SVG,
-        width=96,
-        height=96,
-        source=Source.ICON,
-        url="https://example.org/icon.svg",
-    )
 
 
 async def test_ring_clears_both_sides_and_reverses_antialiasing():

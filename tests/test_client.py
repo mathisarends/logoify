@@ -1,45 +1,21 @@
 import socket
 from datetime import timedelta
 from hashlib import sha256
-from pathlib import Path
-from urllib.parse import urlsplit
 
 import httpx2
 import pytest
 
 from logoify import (
-    FetchError,
     FileCache,
     Format,
     HttpFetcher,
     Logoify,
     LogoNotFound,
-    Resource,
     SiteUnreachable,
     Source,
 )
-
-FIXTURES = Path(__file__).parent / "fixtures"
-
-
-class Website:
-    def __init__(self, *files: str):
-        self.files = set(files)
-        self.calls: list[str] = []
-
-    async def __call__(self, url: str) -> Resource:
-        self.calls.append(url)
-        path = urlsplit(url)
-        if path.hostname == "offline.test":
-            raise FetchError("offline")
-        if path.path == "/":
-            return Resource(
-                "https://cdn.test/company/", (FIXTURES / "index.html").read_bytes()
-            )
-        name = Path(path.path).name
-        if name not in self.files:
-            raise FetchError("missing")
-        return Resource(url, (FIXTURES / name).read_bytes())
+from tests.logos import FIXTURES
+from tests.website import Website
 
 
 @pytest.mark.parametrize(

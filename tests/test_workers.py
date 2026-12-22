@@ -11,7 +11,7 @@ from PIL import Image
 
 from logoify import Format, VectorUnavailable
 from logoify.images import render
-from tests.test_images import original
+from tests.logos import original
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
