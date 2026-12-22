@@ -10,7 +10,7 @@ uv run pytest
 uv build
 ```
 
-Use the pinned Python 3.13 for development. Smelt requires Python 3.12+.
+Logoify supports Python 3.12+. Use the pinned Python 3.13 for development.
 The hooks run Ruff, mypy, ty, Pylint and Smelt. Run
 `uv run smelt context logoify/client.py` before editing a module.
 

@@ -1,28 +1,25 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
-from typing import TypeVar
 
 from logoify.errors import LogoNotFound, SiteUnreachable
 
 from .reports import Failure
 
-_Export = TypeVar("_Export")
-
 _CONCURRENCY = 10
 
 
-async def for_each(
-    domains: Sequence[str], export: Callable[[str], Awaitable[_Export]]
-) -> tuple[list[_Export], list[Failure]]:
+async def for_each[T](
+    domains: Sequence[str], export: Callable[[str], Awaitable[T]]
+) -> tuple[list[T], list[Failure]]:
     slots = asyncio.Semaphore(_CONCURRENCY)
 
-    async def attempt(domain: str) -> _Export:
+    async def attempt(domain: str) -> T:
         async with slots:
             return await export(domain)
 
     unique = list(dict.fromkeys(domains))
     outcomes = await asyncio.gather(*map(attempt, unique), return_exceptions=True)
-    exported: list[_Export] = []
+    exported: list[T] = []
     failed: list[Failure] = []
     for domain, outcome in zip(unique, outcomes, strict=True):
         if isinstance(outcome, BaseException):
