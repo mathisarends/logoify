@@ -93,7 +93,7 @@ class Logoify:
             await asyncio.gather(*pending, return_exceptions=True)
 
     async def find(self, domain: str, *, min_size: int | None = None) -> Logo:
-        domain = _normalize(domain)
+        domain = normalize_domain(domain)
         if min_size is not None and min_size < 1:
             raise ValueError("min_size must be positive")
         key = f"v3:{domain}:{min_size}:{self._allow_external}"
@@ -146,7 +146,7 @@ class Logoify:
             await self._cache.put(key, logo)
 
 
-def _normalize(domain: str) -> str:
+def normalize_domain(domain: str) -> str:
     name = domain.strip().rstrip(".").encode("idna").decode("ascii").lower()
     if (
         not name

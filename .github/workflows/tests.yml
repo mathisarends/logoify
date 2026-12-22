@@ -31,7 +31,7 @@ jobs:
           enable-cache: true
 
       - name: Install dependencies
-        run: uv sync --locked --dev --extra vector
+        run: uv sync --locked --dev --extra vector --extra mcp
 
       - name: Run repository checks
         run: uv run --locked --no-sync prek run --all-files --show-diff-on-failure
@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.12", "3.13", "3.14"]
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -55,9 +55,9 @@ jobs:
           enable-cache: true
 
       - name: Install dependencies
-        run: uv sync --locked --dev --extra vector
+        run: uv sync --locked --dev --extra vector --extra mcp
 
-      # The hooks check the 3.11 baseline; this checks each supported version.
+      # The hooks check the 3.12 baseline; this checks each supported version.
       - name: Check types for this Python version
         run: >-
           uv run --locked --no-sync ty check

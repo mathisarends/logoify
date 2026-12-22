@@ -70,6 +70,28 @@ path after rendering succeeds. It writes one JSON object with the absolute
 an existing file untouched. `--size` controls PNG resolution only. Originals
 are cached under `~/.cache/logoify`.
 
+## MCP server
+
+`logoify-mcp` speaks MCP over stdio and needs the `mcp` extra. Both tools take
+1 to 25 bare domains. Failed domains appear under `failed` with a reason.
+
+| Tool | Result |
+| --- | --- |
+| `find_logos` | PNG images in the response, up to 512 px. Writes no files. |
+| `save_logos` | `<domain>.png` or `<domain>.svg` in an absolute `directory`. |
+
+`save_logos` replaces files of the same name. With `format="svg"` it saves a
+PNG where no clean vector exists. `--read-only` removes this tool.
+`--cache-dir PATH` keeps originals on disk instead of in memory.
+
+Build the server in code to use a custom cache or fetcher:
+
+```python
+from logoify.mcp import create_server
+
+server = create_server(Logoify(cache=cache), read_only=True)
+```
+
 ## Slide backgrounds
 
 By default the artwork stays as it is. Pass the actual slide color in `#RRGGBB`
@@ -160,6 +182,9 @@ disk. `FileCache` stores the original bytes and metadata of successful lookups
 under `~/.cache/logoify` or the given directory for 90 days or the given `ttl`.
 Entries are keyed by normalized domain, minimum size and external fallback
 setting. Use `ttl=timedelta(0)` to refresh every entry.
+
+`MemoryCache` keeps the latest 256 originals, or `max_entries`, until the
+program ends.
 
 To keep originals elsewhere, implement async `get` and `put` from the `Cache`
 protocol. A `Logo` survives a round trip through `model_dump_json` and
