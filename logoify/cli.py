@@ -8,6 +8,7 @@ from pathlib import Path
 from .cache import FileCache
 from .client import Logoify
 from .errors import LogoNotFound, SiteUnreachable
+from .files import write_atomic
 from .images import VectorUnavailable
 from .models import RenderedLogo
 
@@ -41,6 +42,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         VectorUnavailable,
         ValueError,
         OSError,
+        RuntimeError,
     ) as exc:
         print(
             json.dumps({"error": type(exc).__name__, "message": str(exc)}),
@@ -49,6 +51,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     print(json.dumps({"path": str(path)} | asset.model_dump(mode="json")))
     return 0
+
+
+def mcp_main() -> None:
+    try:
+        from .mcp import main as serve  # noqa: PLC0415 -- optional MCP dependencies
+    except ImportError as exc:
+        if exc.name != "fastmcp":
+            raise
+        sys.exit(str(exc))
+    serve()
 
 
 async def _export(args: argparse.Namespace) -> tuple[Path, RenderedLogo]:
@@ -61,10 +73,5 @@ async def _export(args: argparse.Namespace) -> tuple[Path, RenderedLogo]:
         asset = await logo.to_svg(transparent_on=args.transparent_on)
     else:
         asset = await logo.to_png(args.size, transparent_on=args.transparent_on)
-    return await asyncio.to_thread(_write, args.path, asset.data), asset
-
-
-def _write(path: Path, data: bytes) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
-    return path.absolute()
+    await asyncio.to_thread(write_atomic, args.path, asset.data)
+    return args.path.absolute(), asset

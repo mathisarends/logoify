@@ -84,6 +84,15 @@ jobs:
       - name: Install locked release tools
         run: uv sync --locked --only-group release
 
+      - name: Verify release tag matches package version
+        if: github.ref_type == 'tag'
+        run: |
+          expected="v$(uv version --short)"
+          if [[ "$GITHUB_REF_NAME" != "$expected" ]]; then
+            echo "::error::Expected tag $expected, got $GITHUB_REF_NAME"
+            exit 1
+          fi
+
       - name: Build distributions
         run: uv build --no-sources --out-dir dist
 
@@ -97,6 +106,14 @@ jobs:
           uv pip install --python "$smoke_env/bin/python" dist/*.whl
           "$smoke_env/bin/python" -I -c "from logoify import Logoify, find_logo"
           "$smoke_env/bin/logoify" --help
+          if "$smoke_env/bin/logoify-mcp" --help 2>missing-extra.log; then
+            exit 1
+          fi
+          grep -F 'logoify[mcp]' missing-extra.log
+          test "$(wc -l < missing-extra.log)" -eq 1
+          wheel=$(realpath dist/*.whl)
+          uv pip install --python "$smoke_env/bin/python" "logoify[mcp,vector] @ file://$wheel"
+          "$smoke_env/bin/logoify-mcp" --help
 
       - name: Upload distributions
         uses: actions/upload-artifact@v7
