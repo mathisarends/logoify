@@ -271,3 +271,28 @@ On 22 December 2026 the 150-domain sample yielded 133 regular files, 11
 reviewed alternatives, three historical icons and three small reserves with
 the command above. This measures coverage for a fixed set with manual
 supplements. Site availability and branding can change.
+
+### Offline slide audit
+
+After a complete live check, keep its caches and `all-icons.zip` together.
+Replay the same inputs with the original sampling options and
+`--replay-backgrounds`. A missing original fails the run without going online.
+
+```bash
+uv run --extra vector -m scripts.live --wide --supplements --replay-backgrounds
+```
+
+This exports PNG and attempts vector-only SVG for every mark on light
+(`#F2F2F2`) and dark (`#181A20`) slides. It checks that retained exports
+match the default bytes, transparent marks retain alpha and PNG and SVG
+decisions agree. It compares vector availability against the previous
+archive and reports any changes to the default export.
+
+Find `assets.zip` and `results.json` in the sample's `backgrounds/` directory.
+The archive groups the files by slide and original source category.
+The 150-domain replay on 22 December 2026 yielded 150 PNGs and 123 true
+SVGs per slide. On each color, 96 originals already contained transparency,
+four passed the cutout checks, three kept their backgrounds for contrast
+and 47 were left intact because removal was uncertain. The sets differ
+by slide color. These checks cover export behavior. They cannot establish
+brand identity or guarantee the visibility of an already transparent logo.

@@ -4,15 +4,22 @@ import json
 import sys
 from collections import Counter
 from datetime import timedelta
+from itertools import chain
 from pathlib import Path
 
 from logoify import HttpFetcher, Logoify
+from scripts.backgrounds import audit
 from scripts.benchmark import regressions, run_sample, sample
 
 
 async def _main() -> int:
     parser = argparse.ArgumentParser(description="Live website icon integration test")
     parser.add_argument("--wide", action="store_true", help="Include 120 more domains")
+    parser.add_argument(
+        "--replay-backgrounds",
+        action="store_true",
+        help="Test light and dark slides offline from an existing complete sample",
+    )
     parser.add_argument(
         "--timeout",
         type=int,
@@ -45,6 +52,10 @@ async def _main() -> int:
     if args.supplements:
         directory = directory / "supplemented"
     groups = sample(wide=args.wide)
+    if args.replay_backgrounds:
+        sites = list(chain.from_iterable(groups.values()))
+        await audit(directory, sites, allow_external=not args.no_external)
+        return 0
     previous: list[dict[str, str | int]] = []
     if args.baseline is not None:
         previous = json.loads(args.baseline.read_text(encoding="utf-8"))
