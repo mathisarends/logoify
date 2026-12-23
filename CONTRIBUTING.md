@@ -14,10 +14,12 @@ Logoify supports Python 3.12+. Use the pinned Python 3.13 for development.
 The hooks run Ruff, mypy, ty, Pylint and Smelt. Run
 `uv run smelt context logoify/client.py` before editing a module.
 
-Smelt inherits the [House Policy](https://github.com/mathisarends/smelt/tree/v0.34.0/policies).
-Keep the `smelt-cli` pin and the `house-policy` Git tag in `pyproject.toml`
-on the same release. After an upgrade, run `uv lock`,
-`uv sync --extra vector --extra mcp` and `uv run smelt check`.
+Smelt and Ruff inherit the [House Policy](https://github.com/mathisarends/smelt/tree/v0.34.0/policies)
+from `smelt.base.yml` and `ruff.base.toml`. Never edit these copies. Put
+deviations in `smelt.yml` and `pyproject.toml`. Keep the `smelt-cli` pin, the
+`house-policy` Git tag and the `style.yml` tag in CI on the same release. After
+an upgrade, run `uv lock`, `uv sync --extra vector --extra mcp`,
+`uv run house-policy sync` and `uv run smelt check`.
 
 ## Releases
 
