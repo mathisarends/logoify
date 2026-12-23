@@ -15,8 +15,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  style:
+    uses: mathisarends/smelt/.github/workflows/style.yml@v0.34.0
+
   quality:
-    name: Ruff, mypy, ty, Pylint, Smelt and prek hooks
+    name: mypy, ty, Pylint and prek hooks
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -34,7 +37,9 @@ jobs:
         run: uv sync --locked --dev --extra vector --extra mcp
 
       - name: Run repository checks
-        run: uv run --locked --no-sync prek run --all-files --show-diff-on-failure
+        run: >-
+          uv run --locked --no-sync prek run --all-files --show-diff-on-failure
+          --skip ruff-check --skip ruff-format --skip smelt
 
   unit-tests:
     runs-on: ubuntu-latest
