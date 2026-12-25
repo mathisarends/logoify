@@ -186,15 +186,12 @@ class _Search:
             icon = await _candidate(link, self._fetch)
             if icon is not None and (icon.format == Format.SVG or icon.size >= minimum):
                 return icon
+        if site is not None or not allow_external:
+            return None
         reference = self.best(_MINIMUM_SIZE)
-        if (
-            site is None
-            and reference is not None
-            and reference.small
-            and allow_external
-        ):
-            return await self._matching_app(domain, reference, minimum)
-        return None
+        if reference is None or not reference.small:
+            return None
+        return await self._matching_app(domain, reference, minimum)
 
     async def _matching_app(
         self, domain: str, reference: Logo, minimum: int

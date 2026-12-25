@@ -17,7 +17,7 @@ from logoify.models import Logo, RenderedLogo
 from .batch import for_each
 from .reports import FindReport, FoundLogo, SavedLogo, SaveReport
 
-_Domains = Annotated[
+type _Domains = Annotated[
     list[str],
     Field(
         min_length=1,
@@ -25,7 +25,7 @@ _Domains = Annotated[
         description="Bare domains such as spotify.com, without scheme or path",
     ),
 ]
-_SlideColor = Annotated[
+type _SlideColor = Annotated[
     str | None,
     Field(
         pattern="^#[0-9A-Fa-f]{6}$",

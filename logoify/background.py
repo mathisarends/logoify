@@ -98,13 +98,8 @@ def _separate(rgb: Image.Image) -> _Matte | None:
     if not isinstance(corner, tuple) or corner not in ((0, 0, 0), (255, 255, 255)):
         return None
     paper = _RGB(*corner)
-    bounds = ImageChops.difference(rgb, Image.new("RGB", rgb.size, paper)).getbbox()
-    if (
-        not bounds
-        or 0 in bounds[:2]
-        or bounds[2] == rgb.width
-        or bounds[3] == rgb.height
-    ):
+    mark = ImageChops.difference(rgb, Image.new("RGB", rgb.size, paper))
+    if not _has_margin(mark):
         return None
     ink = _solid_ink(rgb, paper)
     if ink is None:
@@ -117,6 +112,14 @@ def _separate(rgb: Image.Image) -> _Matte | None:
     if _differs(rgb, matte.composite(paper)) or not _crisp(alpha):
         return None
     return matte
+
+
+def _has_margin(mark: Image.Image) -> bool:
+    bounds = mark.getbbox()
+    if bounds is None:
+        return False
+    left, top, right, bottom = bounds
+    return min(left, top) > 0 and right < mark.width and bottom < mark.height
 
 
 def _solid_ink(rgb: Image.Image, paper: _RGB) -> _RGB | None:
