@@ -8,8 +8,6 @@ project:
   test_roots: [tests]
 
 architecture:
-  import_graph:
-    type_checking_cycles: ignore
   packages:
     logoify:
       match: logoify
