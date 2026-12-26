@@ -15,7 +15,7 @@ The hooks run Ruff, mypy, ty, Pylint and Smelt, also in CI. For Ruff, formatting
 and Smelt alone, run `uv run smelt verify`. It changes no files. Apply Ruff's
 fixes with `uv run ruff check --fix` and `uv run ruff format`.
 
-Smelt and Ruff extend the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.36.0/docs/policy.md)
+Smelt and Ruff extend the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.37.0/docs/policy.md)
 in `.smelt/`. Never edit these copies. Put deviations in `smelt.yml` and
 `pyproject.toml`. To upgrade, change the `smelt-cli` pin, then run `uv lock`,
 `uv sync --extra vector --extra mcp`, `uv run smelt policy sync` and
