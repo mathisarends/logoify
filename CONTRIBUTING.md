@@ -12,14 +12,22 @@ uv build
 
 Logoify supports Python 3.12+. Use the pinned Python 3.13 for development.
 The hooks run Ruff, mypy, ty, Pylint and Smelt, also in CI. For Ruff, formatting
-and Smelt alone, run `uv run smelt verify`. It changes no files. Apply Ruff's
-fixes with `uv run ruff check --fix` and `uv run ruff format`.
+and Smelt alone, run these checks. They change no files:
 
-Smelt and Ruff extend the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.37.0/docs/policy.md)
-in `.smelt/`. Never edit these copies. Put deviations in `smelt.yml` and
-`pyproject.toml`. To upgrade, change the `smelt-cli` pin, then run `uv lock`,
-`uv sync --extra vector --extra mcp`, `uv run smelt policy sync` and
-`uv run smelt verify`.
+```bash
+uv run smelt policy check --active
+uv run ruff check --no-fix --no-fix-only
+uv run ruff format --check
+uv run smelt check
+```
+
+Apply Ruff's fixes with `uv run ruff check --fix` and `uv run ruff format`.
+
+Smelt extends the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.38.0/docs/policy.md)
+in `.smelt/base.yml`. Never edit this copy. Put deviations in `smelt.yml`. Ruff's
+shared settings in `.smelt/ruff.toml` belong to this project. To upgrade Smelt,
+change the `smelt-cli` pin, then run `uv lock`, `uv sync --extra vector --extra mcp`,
+`uv run smelt policy sync` and the checks above.
 
 ## Releases
 
