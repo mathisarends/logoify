@@ -41,10 +41,27 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
-      - id: smelt-verify
-        name: Smelt, Ruff and formatting
-        entry: uv run --locked --no-sync smelt verify
+      - id: smelt-policy
+        name: Smelt Policy
+        entry: uv run --locked --no-sync smelt policy check --active
         language: system
         pass_filenames: false
         always_run: true
-        require_serial: true
+      - id: ruff-check
+        name: Ruff lint
+        entry: uv run --locked --no-sync ruff check --no-fix --no-fix-only
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: ruff-format
+        name: Ruff formatting
+        entry: uv run --locked --no-sync ruff format --check
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: smelt-check
+        name: Smelt check
+        entry: uv run --locked --no-sync smelt check
+        language: system
+        pass_filenames: false
+        always_run: true
