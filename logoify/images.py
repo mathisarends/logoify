@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from enum import StrEnum
 from io import BytesIO
+from statistics import StatisticsError, correlation, fmean
 from typing import Protocol, Self
 
 from PIL import IcoImagePlugin, Image, ImageChops, ImageOps, ImageStat
@@ -10,6 +11,8 @@ from .svg import inspect_svg, render_svg
 from .vector import trace
 
 _TRANSPARENCY_PROBE = 128
+_MIN_SHAPE_MATCH = 0.9
+_MAX_COLOR_SHIFT = 40
 
 
 class Format(StrEnum):
@@ -76,6 +79,22 @@ def matches_icon(reference: bytes, candidate: bytes) -> bool:
     delta = ImageChops.difference(original.convert("RGBa"), other.convert("RGBa"))
     stats = ImageStat.Stat(delta)
     return max(stats.mean) <= 10 and max(stats.rms) <= 32
+
+
+def matches_mark(reference: bytes, candidate: bytes) -> bool:
+    try:
+        original = _preview(reference)
+        size = max(16, min(32, *original.size))
+        first = _on_white(original, size)
+        second = _on_white(_preview(candidate), size)
+        shape = correlation(first.convert("L").tobytes(), second.convert("L").tobytes())
+    except (OSError, ValueError, RuntimeError, StatisticsError):
+        return False
+    shifts = (
+        abs(fmean(a.tobytes()) - fmean(b.tobytes()))
+        for a, b in zip(first.split(), second.split(), strict=True)
+    )
+    return shape >= _MIN_SHAPE_MATCH and max(shifts) <= _MAX_COLOR_SHIFT
 
 
 def render_output(
@@ -168,6 +187,14 @@ def _preview(data: bytes) -> Image.Image:
         inspect_svg(data)
         return _decode(render_svg(data, 512))
     return _decode(data)
+
+
+def _on_white(image: Image.Image, size: int) -> Image.Image:
+    fitted = ImageOps.pad(
+        image.convert("RGBA"), (size, size), method=Image.Resampling.LANCZOS
+    )
+    canvas = Image.new("RGBA", fitted.size, "white")
+    return Image.alpha_composite(canvas, fitted).convert("RGB")
 
 
 def _is_svg(data: bytes) -> bool:

@@ -96,7 +96,7 @@ class Logoify:
         domain = normalize_domain(domain)
         if min_size is not None and min_size < 1:
             raise ValueError("min_size must be positive")
-        key = f"v3:{domain}:{min_size}:{self._allow_external}"
+        key = f"v4:{domain}:{min_size}:{self._allow_external}"
         logo = await self._cached(key)
         if logo is None:
             if self._upscaler is render:

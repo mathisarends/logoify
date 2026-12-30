@@ -5,8 +5,8 @@ The details behind the [README](../README.md).
 ## Assets in memory
 
 `to_png` and `to_svg` return a frozen `RenderedLogo`. It holds the bytes and
-everything known about them. The library never picks a destination, so pass
-`asset.data` to a file, an object store, a database or an HTTP response.
+everything known about them. Pass `asset.data` to a file, an object store, a
+database or an HTTP response.
 
 ```python
 from logoify import Logoify, VectorUnavailable
@@ -148,7 +148,7 @@ suitable S2 result, it tries S2 for `www.example.org` once.
 
 The service can change or have stale icons. A hit is labeled `google-s2`.
 Logoify skips this step on unresolved names, blocked addresses and connection
-errors. It never uses a browser.
+errors.
 
 Use `Logoify(allow_external=False)`, `find_logo(domain, allow_external=False)`
 or CLI `--no-external` to disable S2, Play Store and unlinked app probes.
@@ -221,6 +221,9 @@ If there is no linked portal, a small website icon can also be compared with
 the icon at `app.<domain>`. This last guess requires a close visual match.
 Portal discovery is limited to one level.
 
+Before settling for a small icon, Logoify tries up to eight square logo files
+from the page and four stylesheets. Shape and color must match the small icon.
+
 Supported raster formats are PNG, ICO, WebP, JPEG, GIF and AVIF. The shorter
 decoded side determines raster eligibility. By default the target is 64 px.
 
@@ -231,7 +234,7 @@ reserves or `min_size=64` for a higher floor. Any explicit minimum applies to
 all raster sources. SVGs scale freely.
 
 The frozen Pydantic `Logo` contains `data`, `format`, `width`, `height`,
-`source` and `url`. Its `size` property is the shorter side.
+`source` and `url`.
 
 - `await logo.to_png(size=512)` renders a square PNG, up to 4096 px.
   Raster originals below 128 px enlarge at most 2×.
