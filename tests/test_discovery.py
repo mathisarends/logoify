@@ -8,12 +8,14 @@ from PIL import Image
 from logoify import (
     FetchError,
     FileCache,
+    Format,
     Logoify,
     LogoNotFound,
     Resource,
     SiteUnreachable,
     Source,
 )
+from logoify.images import render
 
 FIXTURES = Path(__file__).parent / "fixtures"
 HOME = "https://example.org/"
@@ -371,6 +373,58 @@ async def test_app_from_different_publisher_is_ignored():
     with pytest.raises(LogoNotFound):
         await Logoify(fetcher=pages).find("example.org")
     assert store not in pages.calls
+
+
+TINY_MARK = b"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+<rect width="40" height="40" rx="8" fill="#e00"/>
+<path d="M18 40V10h12v6h-6v24z" fill="#fff"/></svg>"""
+
+
+def _shrunk(svg: bytes) -> bytes:
+    with Image.open(BytesIO(render(svg, size=512, output=Format.PNG))) as image:
+        buffer = BytesIO()
+        image.resize((16, 16)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _styled_site(mark: bytes) -> Pages:
+    return Pages(
+        {
+            HOME: b'<link rel="icon" href="/tiny.png">'
+            b'<link rel="stylesheet" href="/css/site.css">',
+            HOME + "tiny.png": _shrunk(TINY_MARK.replace(b"#e00", b"#f00")),
+            HOME + "css/site.css": b".hero{background:url(hero.png)}"
+            b".logo{background:url('../img/logo-xs.svg?v=1') no-repeat}",
+            HOME + "img/logo-xs.svg?v=1": mark,
+        }
+    )
+
+
+@pytest.mark.parametrize("min_size", [None, 64])
+async def test_stylesheet_mark_replaces_matching_tiny_icon(min_size):
+    pages = _styled_site(TINY_MARK)
+    logo = await Logoify(fetcher=pages).find("example.org", min_size=min_size)
+    assert logo.url == HOME + "img/logo-xs.svg?v=1"
+    assert logo.source == Source.SYMBOL
+    assert not logo.small
+    assert HOME + "css/hero.png" not in pages.calls
+
+
+@pytest.mark.parametrize(
+    "mark",
+    [
+        (FIXTURES / "icon.svg").read_bytes(),
+        TINY_MARK.replace(b"#e00", b"#00e"),
+        b"not an image",
+    ],
+    ids=["other-shape", "other-color", "broken"],
+)
+async def test_unrelated_stylesheet_mark_keeps_tiny_icon(mark):
+    pages = _styled_site(mark)
+    logo = await Logoify(fetcher=pages).find("example.org")
+    assert HOME + "img/logo-xs.svg?v=1" in pages.calls
+    assert logo.url == HOME + "tiny.png"
+    assert logo.small
 
 
 async def test_square_site_mark_after_icon_sources_fail():

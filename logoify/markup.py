@@ -1,5 +1,6 @@
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, urldefrag, urlencode, urljoin, urlsplit
 
@@ -9,6 +10,11 @@ from .fetch import Resource
 from .models import Source
 
 _MAX_LINKS = 24
+_MAX_STYLESHEETS = 4
+_CSS_URL = re.compile(r"""url\(\s*['"]?([^'")\s]+)""", re.IGNORECASE)
+_MARK_FILE = re.compile(
+    r"[^/]*(?:logo|signet|brand|favicon)[^/]*\.(?:svg|png|webp)", re.IGNORECASE
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,10 +26,7 @@ class Link:
 
 def page_links(page: Resource) -> list[Link]:
     tree = LexborHTMLParser(page.data)
-    base = tree.css_first("base[href]")
-    root = _join(page.url, base.attributes.get("href")) if base else ""
-    if not root:
-        root = page.url
+    root = _base(tree, page)
     links: list[Link] = []
     for node in tree.css("link[href],meta[content]"):
         attrs = node.attributes
@@ -114,6 +117,28 @@ def alternative_links(page: Resource, domain: str) -> list[Link]:
     return links
 
 
+def stylesheet_urls(page: Resource) -> list[str]:
+    tree = LexborHTMLParser(page.data)
+    root = _base(tree, page)
+    urls = [
+        _join(root, node.attributes.get("href"))
+        for node in tree.css("link[href]")
+        if "stylesheet" in (node.attributes.get("rel") or "").lower().split()
+    ]
+    return list(dict.fromkeys(filter(None, urls)))[:_MAX_STYLESHEETS]
+
+
+def image_marks(page: Resource) -> list[Link]:
+    tree = LexborHTMLParser(page.data)
+    root = _base(tree, page)
+    sources = [node.attributes.get("src") for node in tree.css("img[src]")[:150]]
+    return _marks(root, sources)
+
+
+def stylesheet_marks(sheet: Resource) -> list[Link]:
+    return _marks(sheet.url, _CSS_URL.findall(sheet.data.decode(errors="ignore")))
+
+
 def play_icon(page: Resource) -> str | None:
     if urlsplit(page.url).netloc != "play.google.com":
         return None
@@ -136,6 +161,21 @@ def _play_store(url: str, brand: str) -> str | None:
     if len(brand) < 3 or brand not in package.lower().split("."):
         return None
     return f"https://play.google.com/store/apps/details?id={package}"
+
+
+def _marks(base: str, paths: Iterable[str | None]) -> list[Link]:
+    urls = dict.fromkeys(_join(base, path) for path in paths)
+    return [
+        Link(Source.SYMBOL, url)
+        for url in urls
+        if _MARK_FILE.fullmatch(urlsplit(url).path.rpartition("/")[2])
+    ]
+
+
+def _base(tree: LexborHTMLParser, page: Resource) -> str:
+    node = tree.css_first("base[href]")
+    root = _join(page.url, node.attributes.get("href")) if node else ""
+    return root or page.url
 
 
 def _join(base: str, path: str | None) -> str:

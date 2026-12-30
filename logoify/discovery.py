@@ -1,24 +1,29 @@
 import asyncio
 import socket
 from collections.abc import Iterable
+from itertools import chain
 from typing import NamedTuple
 from urllib.parse import urljoin, urlsplit
 
 from .errors import LogoNotFound, SiteUnreachable
 from .fetch import Fetcher, FetchError, HttpSession, Resource
-from .images import Format, inspect_image, matches_icon
+from .images import Format, inspect_image, matches_icon, matches_mark
 from .markup import (
     Link,
     alternative_links,
+    image_marks,
     manifest_links,
     original_links,
     page_links,
     play_icon,
     related_site,
+    stylesheet_marks,
+    stylesheet_urls,
 )
 from .models import SMALL_LIMIT, Logo, Source
 
 _PARALLEL_ICONS = 4
+_MAX_MARKS = 8
 _PREFERRED_SIZE = 64
 _MINIMUM_SIZE = 16
 _PRIORITY = {
@@ -67,6 +72,9 @@ async def discover(
         )
         if alternate is not None:
             return alternate
+        mark = await search.matching_mark(page, minimum)
+        if mark is not None:
+            return mark
     small = search.best(_MINIMUM_SIZE) if min_size is None else None
     if small is not None:
         return small
@@ -208,6 +216,32 @@ class _Search:
             return None
         matches = await asyncio.to_thread(matches_icon, reference.data, icon.data)
         return icon if matches else None
+
+    async def matching_mark(self, page: Resource, minimum: int) -> Logo | None:
+        reference = self.best(_MINIMUM_SIZE)
+        if reference is None or reference.source == Source.GOOGLE:
+            return None
+        styles = await asyncio.to_thread(stylesheet_urls, page)
+        lookups = [self._stylesheet(url) for url in styles]
+        sheets = await asyncio.gather(*lookups)
+        images = await asyncio.to_thread(image_marks, page)
+        links = list(dict.fromkeys(chain(*sheets, images)))[:_MAX_MARKS]
+        for offset in range(0, len(links), _PARALLEL_ICONS):
+            batch = links[offset : offset + _PARALLEL_ICONS]
+            requests = [_candidate(link, self._fetch) for link in batch]
+            for mark in await asyncio.gather(*requests):
+                if mark is None or (mark.format != Format.SVG and mark.size < minimum):
+                    continue
+                if await asyncio.to_thread(matches_mark, reference.data, mark.data):
+                    return mark
+        return None
+
+    async def _stylesheet(self, url: str) -> list[Link]:
+        try:
+            sheet = await self._fetch(url)
+        except (FetchError, OSError):
+            return []
+        return await asyncio.to_thread(stylesheet_marks, sheet)
 
     async def portal(self, site: str, minimum: int) -> Logo | None:
         if site in self._visited:
