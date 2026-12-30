@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.40.0/docs/schema/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.41.0/docs/schema/smelt.schema.json
 version: 5
 extends: [.smelt/base.yml]
 
@@ -13,39 +13,33 @@ architecture:
       match: logoify
       min_imports_to_bundle: 3
       min_importers_to_export: 2
+  layer_root: logoify
   layers:
-    validation:
-      modules: [scripts]
-      may_depend_on: [api]
-      third_party: {allow: [PIL]}
-    rendering:
-      modules: [logoify.images, logoify.svg, logoify.vector, logoify.background, logoify.workers]
-      third_party: {allow: [PIL, resvg_py, vtracer]}
-    models:
-      modules: [logoify.models, logoify.errors]
-      may_depend_on: [rendering]
-      third_party: {allow: [pydantic]}
-    network:
-      modules: [logoify.fetch]
-      may_depend_on: [models]
-      third_party: {allow: [httpx2]}
-    storage:
-      modules: [logoify.cache, logoify.files]
-      may_depend_on: [models]
-    discovery:
-      modules: [logoify.discovery, logoify.markup]
-      may_depend_on: [models, rendering, network]
-      third_party: {allow: [selectolax]}
-    client:
-      modules: [logoify.client]
-      may_depend_on: [discovery, models, rendering, storage, network]
-    agent:
-      modules: [logoify.cli, logoify.mcp]
-      may_depend_on: [client, models, rendering, storage]
-      third_party: {allow: [fastmcp, mcp, pydantic]}
-    api:
-      modules: [logoify]
-      may_depend_on: [client, models, rendering, storage, network, agent]
+    validation: [api]
+    rendering: []
+    models: [rendering]
+    network: [models]
+    storage: [models]
+    discovery: [models, rendering, network]
+    client: [discovery, models, rendering, storage, network]
+    agent: [client, models, rendering, storage]
+    api: [client, models, rendering, storage, network, agent]
+  layer_modules:
+    validation: [scripts]
+    rendering: [logoify.images, logoify.svg, logoify.vector, logoify.background, logoify.workers]
+    models: [logoify.errors]
+    network: [logoify.fetch]
+    storage: [logoify.cache, logoify.files]
+    discovery: [logoify.markup]
+    agent: [logoify.cli, logoify.mcp]
+    api: [logoify]
+  third_party:
+    validation: [PIL]
+    rendering: [PIL, resvg_py, vtracer]
+    models: [pydantic]
+    network: [httpx2]
+    discovery: [selectolax]
+    agent: [fastmcp, mcp, pydantic]
 
 style:
   docstring_readers: [fastmcp.tools.tool]
