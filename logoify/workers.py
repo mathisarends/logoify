@@ -95,7 +95,7 @@ def prepare_renderer() -> None:
     _start_first_thread(os.getpid())
 
 
-# smelt: ignore-next[complexity/unused-definition] -- _LOAD_RENDERING_ONLY calls it
+# smelt: ignore[complexity/unused-definition] -- _LOAD_RENDERING_ONLY calls it
 def serve() -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     replies = os.fdopen(os.dup(1), "wb")
