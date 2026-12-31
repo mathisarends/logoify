@@ -23,7 +23,7 @@ uv run smelt check
 
 Apply Ruff's fixes with `uv run ruff check --fix` and `uv run ruff format`.
 
-Smelt extends the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.41.0/docs/policy.md)
+Smelt extends the [Smelt Policy](https://github.com/mathisarends/smelt/blob/v0.42.0/docs/policy.md)
 in `.smelt/base.yml`. Never edit this copy. Put deviations in `smelt.yml`. Ruff's
 shared settings in `.smelt/ruff.toml` belong to this project. To upgrade Smelt,
 change the `smelt-cli` pin, then run `uv lock`, `uv sync --extra vector --extra mcp`,
