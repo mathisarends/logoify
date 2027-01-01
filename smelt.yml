@@ -1,59 +1,29 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.42.0/docs/schema/smelt.schema.json
-version: 5
-extends: [.smelt/base.yml]
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.43.0/docs/schema/smelt.schema.json
+version: 6
+extends: [.smelt/style.yml]
 
 project:
-  source_roots: [.]
   root_packages: [logoify, scripts]
+  source_roots: [.]
   test_roots: [tests]
 
 architecture:
-  packages:
-    logoify:
-      match: logoify
-      min_imports_to_bundle: 3
-      min_importers_to_export: 2
-  layer_root: logoify
-  layers:
-    validation: [api]
-    rendering: []
-    models: [rendering]
-    network: [models]
-    storage: [models]
-    discovery: [models, rendering, network]
-    client: [discovery, models, rendering, storage, network]
-    agent: [client, models, rendering, storage]
-    api: [client, models, rendering, storage, network, agent]
-  layer_modules:
-    validation: [scripts]
-    rendering: [logoify.images, logoify.svg, logoify.vector, logoify.background, logoify.workers]
-    models: [logoify.errors]
-    network: [logoify.fetch]
-    storage: [logoify.cache, logoify.files]
-    discovery: [logoify.markup]
-    agent: [logoify.cli, logoify.mcp]
-    api: [logoify]
-  third_party:
-    validation: [PIL]
-    rendering: [PIL, resvg_py, vtracer]
-    models: [pydantic]
-    network: [httpx2]
-    discovery: [selectolax]
-    agent: [fastmcp, mcp, pydantic]
-
-style:
-  docstring_readers: [fastmcp.tools.tool]
+  import_graph: {cycles: [modules]}
 
 tests:
   layout: mirror
 
 docs:
-  markdown: [README.md, CONTRIBUTING.md, "docs/**/*.md"]
-  allow: {extend: [docs/reference.md]}
-  prose_budgets:
-    CONTRIBUTING.md: 800
-    "docs/**/*.md": 1800
+  allow: [README.md, CONTRIBUTING.md, docs/reference.md]
+  prose_budgets: {README.md: 400, CONTRIBUTING.md: 800, docs/reference.md: 1800}
 
 rules:
+  api/misplaced-dunder-all: on
+  architecture/import-cycle: on
+  complexity/inline-constructor-receiver: on
+  docs/excess-instruction-words: {max: 250}
   docs/missing-document-budget: on
-  layout/forbidden-nested-class: on
+  layout/forbidden-docstring: {readers: [fastmcp.tools.tool]}
+  modeling/duplicate-str-enum: on
+  typing/prefer-type-statement: on
+  visibility/foreign-private-access: on
