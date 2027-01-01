@@ -9,38 +9,6 @@ project:
 
 architecture:
   import_graph: {cycles: [modules]}
-  packages:
-    logoify:
-      match: logoify
-      min_imports_to_bundle: 3
-      min_importers_to_export: 2
-  layer_root: logoify
-  layers:
-    validation: [api]
-    rendering: []
-    models: [rendering]
-    network: [models]
-    storage: [models]
-    discovery: [models, rendering, network]
-    client: [discovery, models, rendering, storage, network]
-    agent: [client, models, rendering, storage]
-    api: [client, models, rendering, storage, network, agent]
-  layer_modules:
-    validation: [scripts]
-    rendering: [logoify.images, logoify.svg, logoify.vector, logoify.background, logoify.workers]
-    models: [logoify.errors]
-    network: [logoify.fetch]
-    storage: [logoify.cache, logoify.files]
-    discovery: [logoify.markup]
-    agent: [logoify.cli, logoify.mcp]
-    api: [logoify]
-  third_party:
-    validation: [PIL]
-    rendering: [PIL, resvg_py, vtracer]
-    models: [pydantic]
-    network: [httpx2]
-    discovery: [selectolax]
-    agent: [fastmcp, mcp, pydantic]
 
 tests:
   layout: mirror

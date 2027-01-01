@@ -102,7 +102,7 @@ prefer-stubs = true
 persistent = false
 
 [tool.pylint.messages_control]
-# Ruff owns syntax and style, mypy and ty own types, Smelt owns architecture.
+# Ruff owns syntax and style, mypy and ty own types, Smelt owns conventions and import cycles.
 # Pylint adds control-flow, iteration-mutation and override checks.
 disable = ["all"]
 enable = [
