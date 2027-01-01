@@ -1,13 +1,14 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.42.0/docs/schema/smelt.schema.json
-version: 5
-extends: [.smelt/base.yml]
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.43.0/docs/schema/smelt.schema.json
+version: 6
+extends: [.smelt/style.yml]
 
 project:
-  source_roots: [.]
   root_packages: [logoify, scripts]
+  source_roots: [.]
   test_roots: [tests]
 
 architecture:
+  import_graph: {cycles: [modules]}
   packages:
     logoify:
       match: logoify
@@ -41,19 +42,20 @@ architecture:
     discovery: [selectolax]
     agent: [fastmcp, mcp, pydantic]
 
-style:
-  docstring_readers: [fastmcp.tools.tool]
-
 tests:
   layout: mirror
 
 docs:
-  markdown: [README.md, CONTRIBUTING.md, "docs/**/*.md"]
-  allow: {extend: [docs/reference.md]}
-  prose_budgets:
-    CONTRIBUTING.md: 800
-    "docs/**/*.md": 1800
+  allow: [README.md, CONTRIBUTING.md, docs/reference.md]
+  prose_budgets: {README.md: 400, CONTRIBUTING.md: 800, docs/reference.md: 1800}
 
 rules:
+  api/misplaced-dunder-all: on
+  architecture/import-cycle: on
+  complexity/inline-constructor-receiver: on
+  docs/excess-instruction-words: {max: 250}
   docs/missing-document-budget: on
-  layout/forbidden-nested-class: on
+  layout/forbidden-docstring: {readers: [fastmcp.tools.tool]}
+  modeling/duplicate-str-enum: on
+  typing/prefer-type-statement: on
+  visibility/foreign-private-access: on
